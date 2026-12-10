@@ -1,0 +1,134 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { Radius, Spacing } from '@/constants/theme';
+import { useMedication, usePrescriptions, useProfiles } from '@/data/hooks';
+import { buildMedicationView, latestPrescriptionByMedication } from '@/data/medication-view';
+import { scheduleFromRow } from '@/db/mappers';
+import { toLocalDate } from '@/domain/dates';
+import { useTheme } from '@/hooks/use-theme';
+import { formatDateBR, formatDayMonth, formatDose, formatSchedule, PRESCRIPTION_LABEL, unitLabel } from '@/lib/format';
+import { MedicationBadges } from '@/ui/medication-card';
+import { profileLabel } from '@/ui/profile-filter';
+import { AppText, Button, Card, Notice, Screen, SectionTitle } from '@/ui/primitives';
+
+function Kv({ k, v, last }: { k: string; v: string; last?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.kv, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border }]}>
+      <AppText color="textSecondary">{k}</AppText>
+      <AppText variant="bodyStrong" style={{ textAlign: 'right', flexShrink: 1 }}>
+        {v}
+      </AppText>
+    </View>
+  );
+}
+
+/** T4 — Detalhe do remédio (US-24, US-22). Registro de doses e histórico entram no Milestone 4. */
+export default function MedicationDetailScreen() {
+  const theme = useTheme();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const med = useMedication(Number(id));
+  const profiles = useProfiles();
+  const prescriptions = usePrescriptions();
+
+  const view = useMemo(() => {
+    if (!med) return null;
+    return buildMedicationView(med, new Map(profiles.map((p) => [p.id, p])), latestPrescriptionByMedication(prescriptions), new Date());
+  }, [med, profiles, prescriptions]);
+
+  if (!med || !view) return null;
+  const { forecast, renewal, prescription } = view;
+  const edit = () => router.push(`/remedio/${med.id}/editar`);
+
+  return (
+    <Screen edges={['left', 'right', 'bottom']}>
+      <AppText variant="smallStrong" style={{ color: view.profile?.color ?? theme.brand }}>
+        ● {profileLabel(view.profile)}
+      </AppText>
+      <AppText variant="title" accessibilityRole="header">
+        {[med.name, med.strength].filter(Boolean).join(' ')}
+      </AppText>
+      <AppText color="textSecondary">
+        {formatDose(med.doseAmount, med.unit)} · {formatSchedule(scheduleFromRow(med))}
+      </AppText>
+      {med.archived ? (
+        <Notice icon="⏹" title={`Tratamento encerrado${med.endedOn ? ` em ${formatDateBR(med.endedOn)}` : ''}`} text="Não aparece em Hoje nem gera lembretes." />
+      ) : null}
+      <MedicationBadges view={view} />
+
+      {renewal?.status === 'EXPIRED' ? (
+        <Notice icon="⛔" tone="danger" title={`Receita vencida em ${formatDayMonth(renewal.expiresOn)}`} text="Sem receita nova não será possível comprar." />
+      ) : renewal?.status === 'RENEW_SOON' ? (
+        <Notice
+          icon="📄"
+          tone="danger"
+          title={`Receita vence em ${renewal.daysUntilExpiry} ${renewal.daysUntilExpiry === 1 ? 'dia' : 'dias'} (${formatDayMonth(renewal.expiresOn)})`}
+          text="Agende a consulta para renovar."
+        />
+      ) : null}
+      {view.missingPrescription || view.missingStock ? (
+        <Notice icon="✏️" tone="info" title="Cadastro incompleto" text={[view.missingPrescription && 'falta a receita', view.missingStock && 'falta o estoque'].filter(Boolean).join(' e ')}>
+          <Button title="Completar agora" compact style={{ alignSelf: 'flex-start', marginTop: Spacing.two }} onPress={edit} />
+        </Notice>
+      ) : null}
+
+      {forecast ? (
+        <View style={styles.stats}>
+          <Card style={styles.stat}>
+            <AppText variant="smallStrong" color="textSecondary">
+              Estoque
+            </AppText>
+            <AppText style={styles.statValue}>{Math.round(med.stockQuantity * 100) / 100}</AppText>
+            <AppText variant="small" color="textSecondary">
+              {unitLabel(med.unit, med.stockQuantity)}
+            </AppText>
+          </Card>
+          <Card style={styles.stat}>
+            <AppText variant="smallStrong" color="textSecondary">
+              Dura até
+            </AppText>
+            <AppText style={styles.statValue}>
+              {forecast.runsOutAt ? formatDayMonth(toLocalDate(forecast.runsOutAt)) : 'o fim'}
+            </AppText>
+            <AppText variant="small" color="textSecondary">
+              {forecast.daysRemaining != null ? `${forecast.daysRemaining} dias` : 'do tratamento'}
+            </AppText>
+          </Card>
+        </View>
+      ) : null}
+
+      <SectionTitle title="Receita" />
+      <Card style={{ paddingVertical: 4 }}>
+        <Kv k="Tipo" v={PRESCRIPTION_LABEL[med.prescriptionType]} last={!prescription} />
+        {prescription && renewal ? (
+          <>
+            <Kv k="Emitida em" v={formatDateBR(prescription.issuedOn)} />
+            <Kv k="Validade" v={`${prescription.validityDays} dias`} />
+            <Kv k="Vence em" v={formatDateBR(renewal.expiresOn)} />
+            <Kv k="Avisar com" v={`${med.renewalLeadDays} dias de antecedência`} last />
+          </>
+        ) : null}
+      </Card>
+
+      {med.instructions ? (
+        <>
+          <SectionTitle title="Observações" />
+          <Card>
+            <AppText>{med.instructions}</AppText>
+          </Card>
+        </>
+      ) : null}
+
+      <Button title="Editar remédio" variant="ghost" style={{ marginTop: Spacing.three }} onPress={edit} />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  kv: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.three, paddingVertical: 12 },
+  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  stat: { flex: 1, borderRadius: Radius.md },
+  statValue: { fontSize: 24, fontWeight: '800', marginTop: 2 },
+});

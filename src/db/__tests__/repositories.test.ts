@@ -2,6 +2,7 @@ import { createDoseLogRepository } from '../repositories/dose-logs';
 import { createMedicationRepository, type MedicationInput } from '../repositories/medications';
 import { createPrescriptionRepository } from '../repositories/prescriptions';
 import { createProfileRepository } from '../repositories/profiles';
+import { createSettingsRepository, SettingKeys } from '../repositories/settings';
 import { toMedicationPlan } from '../mappers';
 import type { AppDatabase } from '../types';
 import { createTestDatabase } from './test-db';
@@ -89,13 +90,20 @@ describe('medications', () => {
     expect(updated.intervalHours).toBe(12);
   });
 
-  it('arquivados saem da lista padrão', () => {
+  it('encerrados saem da lista padrão, guardam a data e podem ser retomados', () => {
     const owner = profilesRepo.createOwner({ name: 'João' });
     const med = medsRepo.create(levotiroxina(owner.id));
-    medsRepo.archive(med.id);
+    medsRepo.archive(med.id, '2026-12-07');
     expect(medsRepo.listByProfile(owner.id)).toHaveLength(0);
     expect(medsRepo.listByProfile(owner.id, { includeArchived: true })).toHaveLength(1);
     expect(medsRepo.listActive()).toHaveLength(0);
+    expect(medsRepo.listArchived(owner.id)).toEqual([
+      expect.objectContaining({ id: med.id, endedOn: '2026-12-07' }),
+    ]);
+
+    medsRepo.unarchive(med.id);
+    expect(medsRepo.listArchived(owner.id)).toHaveLength(0);
+    expect(medsRepo.get(med.id)?.endedOn).toBeNull();
   });
 
   it('ajuste de estoque nunca fica negativo', () => {
@@ -145,5 +153,18 @@ describe('dose logs', () => {
   it('medicamento inexistente não grava nada', () => {
     expect(() => logsRepo.record(999, at(2026, 12, 5), 'TAKEN', at(2026, 12, 5))).toThrow();
     expect(logsRepo.between(at(2026, 1, 1), at(2027, 1, 1))).toHaveLength(0);
+  });
+});
+
+describe('settings', () => {
+  it('grava, sobrescreve e remove preferências', () => {
+    const settings = createSettingsRepository(db);
+    const key = SettingKeys.healthDataConsentAt;
+    expect(settings.get(key)).toBeUndefined();
+    settings.set(key, '2026-12-07T09:41:00.000Z');
+    settings.set(key, '2026-12-08T10:00:00.000Z');
+    expect(settings.get(key)).toBe('2026-12-08T10:00:00.000Z');
+    settings.remove(key);
+    expect(settings.get(key)).toBeUndefined();
   });
 });

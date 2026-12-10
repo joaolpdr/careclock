@@ -34,6 +34,10 @@ export const medications = sqliteTable(
       .notNull()
       .references(() => profiles.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    /** Princípio ativo, normalizado em minúsculas (usado no aviso de duplicidade). */
+    activeIngredient: text('active_ingredient'),
+    /** Apresentação do catálogo de onde o cadastro veio (null = digitado à mão). */
+    catalogId: text('catalog_id'),
     /** Concentração, ex.: "50 mcg", "850 mg". */
     strength: text('strength'),
     unit: text('unit').$type<DosageUnit>().notNull(),
@@ -46,11 +50,15 @@ export const medications = sqliteTable(
     intervalHours: real('interval_hours'),
     doseAmount: real('dose_amount').notNull(),
     stockQuantity: real('stock_quantity').notNull().default(0),
+    /** false enquanto o usuário não informou o estoque ("Adicionar depois", US-11). */
+    stockKnown: integer('stock_known', { mode: 'boolean' }).notNull().default(true),
     unitsPerPackage: real('units_per_package'),
     lowStockLeadDays: integer('low_stock_lead_days').notNull().default(7),
     renewalLeadDays: integer('renewal_lead_days').notNull().default(7),
     instructions: text('instructions'),
     archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    /** Dia em que o tratamento foi encerrado (preenchido junto com `archived`). */
+    endedOn: text('ended_on').$type<LocalDate>(),
     createdAt: createdAt(),
   },
   (t) => [index('medications_profile_idx').on(t.profileId)],
@@ -72,6 +80,15 @@ export const prescriptions = sqliteTable(
   },
   (t) => [index('prescriptions_medication_idx').on(t.medicationId, t.issuedOn)],
 );
+
+/** Preferências do aparelho (chave/valor): consentimento LGPD, etc. */
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
 
 export type DoseStatus = 'TAKEN' | 'SKIPPED' | 'SNOOZED';
 

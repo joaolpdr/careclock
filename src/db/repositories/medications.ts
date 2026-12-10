@@ -1,6 +1,6 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
-import type { Schedule } from '@/domain/types';
+import type { LocalDate, Schedule } from '@/domain/types';
 
 import { assertValidMedication, scheduleToRow, toMedicationPlan } from '../mappers';
 import { medications, type MedicationRow, type NewMedicationRow } from '../schema';
@@ -8,7 +8,7 @@ import type { AppDatabase } from '../types';
 
 export type MedicationInput = Omit<
   NewMedicationRow,
-  'id' | 'createdAt' | 'archived' | 'scheduleKind' | 'scheduleTimes' | 'intervalHours'
+  'id' | 'createdAt' | 'archived' | 'endedOn' | 'scheduleKind' | 'scheduleTimes' | 'intervalHours'
 > & { schedule: Schedule };
 
 function toRow(input: Partial<MedicationInput>): Partial<NewMedicationRow> {
@@ -52,9 +52,28 @@ export function createMedicationRepository(db: AppDatabase) {
       return db.update(medications).set(toRow(input)).where(eq(medications.id, id)).returning().get();
     },
 
-    archive(id: number): void {
+    /** Encerra o tratamento: some das listas e dos lembretes, mas o histórico fica guardado. */
+    archive(id: number, endedOn: LocalDate): void {
       getOrThrow(id);
-      db.update(medications).set({ archived: true }).where(eq(medications.id, id)).run();
+      db.update(medications).set({ archived: true, endedOn }).where(eq(medications.id, id)).run();
+    },
+
+    /** Volta a tomar um remédio encerrado. */
+    unarchive(id: number): void {
+      getOrThrow(id);
+      db.update(medications)
+        .set({ archived: false, endedOn: null })
+        .where(eq(medications.id, id))
+        .run();
+    },
+
+    listArchived(profileId: number): MedicationRow[] {
+      return db
+        .select()
+        .from(medications)
+        .where(and(eq(medications.profileId, profileId), eq(medications.archived, true)))
+        .orderBy(desc(medications.endedOn))
+        .all();
     },
 
     remove(id: number): void {

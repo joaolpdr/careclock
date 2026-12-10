@@ -20,7 +20,7 @@
 |---|------|--------|
 | 1 | Fundação (Expo, SQLite/Drizzle, repositórios) | ✅ |
 | 2 | Motor de regras (TDD) | ✅ |
-| 3 | Cadastro de perfis (titular + dependentes) e medicamentos | ⏳ |
+| 3 | Cadastro de perfis (titular + dependentes) e medicamentos | ✅ (catálogo de amostra; leitor de código não testado em aparelho) |
 | 4 | Lembretes (notificações locais) e registro de doses | ⏳ |
 | 5 | Renovação de receita e estoque baixo (alertas) | ⏳ |
 | 6 | Modo viagem (UI) | ⏳ |
@@ -30,6 +30,10 @@
 ```
 src/domain/        regras puras (schedule, stock, prescription, travel, dates) + testes
 src/db/            schema Drizzle, mappers, repositórios, client (expo-sqlite), DatabaseGate
+src/app/           telas (Expo Router): (tabs) Hoje/Remédios/Família, cadastro/ em 3 passos, remedio/, dependente/
+src/catalog/       catálogo de AMOSTRA (códigos de barras fictícios) até definir a fonte oficial CMED/ANVISA
+src/data/          hooks de consulta ao vivo, rascunho do cadastro e gravação atômica
+src/ui/            componentes compartilhados (primitives, cartões, formulários)
 drizzle/           migrations geradas (`npm run db:generate` após alterar o schema)
 ```
 
