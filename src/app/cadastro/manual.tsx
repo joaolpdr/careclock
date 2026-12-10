@@ -1,22 +1,23 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radius } from '@/constants/theme';
 import { useMedicationDraft } from '@/data/medication-draft';
 import type { DosageUnit } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
 import { RegistrationHeader } from '@/ui/registration-header';
+import { Icon, type IconName } from '@/ui/icon';
 import { AppText, Button, Field, Screen, TextField } from '@/ui/primitives';
 import { WhoPicker } from '@/ui/who-picker';
 
-const FORMS: { label: string; icon: string; unit: DosageUnit }[] = [
-  { label: 'Comprimido', icon: '💊', unit: 'comprimido' },
-  { label: 'Cápsula', icon: '🟡', unit: 'capsula' },
-  { label: 'Gotas', icon: '💧', unit: 'gota' },
-  { label: 'Xarope', icon: '🧴', unit: 'ml' },
-  { label: 'Injeção', icon: '💉', unit: 'aplicacao' },
-  { label: 'Outra', icon: '⋯', unit: 'unidade' },
+const FORMS: { label: string; icon: IconName; unit: DosageUnit }[] = [
+  { label: 'Comprimido', icon: 'pill', unit: 'comprimido' },
+  { label: 'Cápsula', icon: 'capsule', unit: 'capsula' },
+  { label: 'Gotas', icon: 'drop', unit: 'gota' },
+  { label: 'Xarope', icon: 'bottle', unit: 'ml' },
+  { label: 'Injeção', icon: 'syringe', unit: 'aplicacao' },
+  { label: 'Outra', icon: 'plus', unit: 'unidade' },
 ];
 
 /** T23 — Cadastro manual, fora do catálogo (US-07). */
@@ -75,8 +76,8 @@ export default function ManualEntryScreen() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
                 accessibilityLabel={f.label}
-                style={[styles.form, { borderColor: on ? theme.brand : theme.border, backgroundColor: on ? theme.brandSoft : 'transparent' }]}>
-                <Text style={{ fontSize: 24 }}>{f.icon}</Text>
+                style={[styles.form, { borderColor: on ? theme.brand : theme.border, backgroundColor: on ? theme.brandSoft : theme.surface }]}>
+                <Icon name={f.icon} size={24} color={on ? 'brandStrong' : 'textSecondary'} />
                 <AppText variant="smallStrong" color={on ? 'brandStrong' : 'text'}>
                   {f.label}
                 </AppText>

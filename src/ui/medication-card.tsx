@@ -23,7 +23,7 @@ export function MedicationBadges({ view }: { view: MedicationView }) {
       )}
       {med.prescriptionType === 'CONTROLE_ESPECIAL' ? <Badge label="Controle especial" tone="controlled" /> : null}
       {med.prescriptionType === 'ANTIMICROBIANO' ? <Badge label="Antimicrobiano" tone="warn" /> : null}
-      {view.missingPrescription ? <Badge label="📄 Falta a receita" tone="warn" /> : null}
+      {view.missingPrescription ? <Badge label="Falta a receita" icon="prescription" tone="warn" /> : null}
       {renewal?.status === 'EXPIRED' ? <Badge label="Receita vencida" tone="danger" /> : null}
       {renewal?.status === 'RENEW_SOON' ? (
         <Badge label={`Receita vence ${formatDayMonth(renewal.expiresOn)}`} tone="danger" />
@@ -31,7 +31,7 @@ export function MedicationBadges({ view }: { view: MedicationView }) {
       {renewal?.status === 'VALID' && med.prescriptionType === 'SIMPLES' ? (
         <Badge label={`${PRESCRIPTION_LABEL.SIMPLES} · vence ${formatDayMonth(renewal.expiresOn)}`} />
       ) : null}
-      {view.missingStock ? <Badge label="📦 Falta o estoque" tone="warn" /> : null}
+      {view.missingStock ? <Badge label="Falta o estoque" icon="stock" tone="warn" /> : null}
     </Badges>
   );
 }

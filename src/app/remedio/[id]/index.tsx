@@ -54,22 +54,22 @@ export default function MedicationDetailScreen() {
         {formatDose(med.doseAmount, med.unit)} · {formatSchedule(scheduleFromRow(med))}
       </AppText>
       {med.archived ? (
-        <Notice icon="⏹" title={`Tratamento encerrado${med.endedOn ? ` em ${formatDateBR(med.endedOn)}` : ''}`} text="Não aparece em Hoje nem gera lembretes." />
+        <Notice icon="stop" title={`Tratamento encerrado${med.endedOn ? ` em ${formatDateBR(med.endedOn)}` : ''}`} text="Não aparece em Hoje nem gera lembretes." />
       ) : null}
       <MedicationBadges view={view} />
 
       {renewal?.status === 'EXPIRED' ? (
-        <Notice icon="⛔" tone="danger" title={`Receita vencida em ${formatDayMonth(renewal.expiresOn)}`} text="Sem receita nova não será possível comprar." />
+        <Notice icon="blocked" tone="danger" title={`Receita vencida em ${formatDayMonth(renewal.expiresOn)}`} text="Sem receita nova não será possível comprar." />
       ) : renewal?.status === 'RENEW_SOON' ? (
         <Notice
-          icon="📄"
+          icon="prescription"
           tone="danger"
           title={`Receita vence em ${renewal.daysUntilExpiry} ${renewal.daysUntilExpiry === 1 ? 'dia' : 'dias'} (${formatDayMonth(renewal.expiresOn)})`}
           text="Agende a consulta para renovar."
         />
       ) : null}
       {view.missingPrescription || view.missingStock ? (
-        <Notice icon="✏️" tone="info" title="Cadastro incompleto" text={[view.missingPrescription && 'falta a receita', view.missingStock && 'falta o estoque'].filter(Boolean).join(' e ')}>
+        <Notice icon="edit" tone="info" title="Cadastro incompleto" text={[view.missingPrescription && 'falta a receita', view.missingStock && 'falta o estoque'].filter(Boolean).join(' e ')}>
           <Button title="Completar agora" compact style={{ alignSelf: 'flex-start', marginTop: Spacing.two }} onPress={edit} />
         </Notice>
       ) : null}

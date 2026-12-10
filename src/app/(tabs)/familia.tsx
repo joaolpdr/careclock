@@ -5,6 +5,7 @@ import { SymbolView } from 'expo-symbols';
 import { MinTouch, Spacing } from '@/constants/theme';
 import { useActiveMedications, useProfiles } from '@/data/hooks';
 import { useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/ui/icon';
 import { AppText, Avatar, Button, Card, Screen } from '@/ui/primitives';
 
 function age(birthDate: string | null): string | null {
@@ -57,9 +58,7 @@ export default function FamilyScreen() {
                     {details}
                   </AppText>
                 </View>
-                <AppText variant="heading" color="textSecondary">
-                  ›
-                </AppText>
+                <Icon name="chevron" size={15} color="textSecondary" />
               </View>
             </Card>
           );
@@ -67,7 +66,8 @@ export default function FamilyScreen() {
       </View>
 
       <Button
-        title="＋ Adicionar dependente"
+        title="Adicionar dependente"
+        icon={<Icon name="plus" size={18} />}
         variant="secondary"
         style={{ marginTop: Spacing.three }}
         onPress={() => router.push('/dependente/novo')}

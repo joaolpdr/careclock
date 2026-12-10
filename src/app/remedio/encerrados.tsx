@@ -29,7 +29,7 @@ export default function EndedScreen() {
       <AppText color="textSecondary" style={{ marginTop: Spacing.three }}>
         {profile?.isOwner ? 'Seus' : `De ${profile?.name ?? ''} ·`} tratamentos encerrados. O histórico de cada um fica guardado.
       </AppText>
-      {meds.length === 0 ? <EmptyState icon="🗂️" title="Nada encerrado" text="Quando o médico suspender um remédio, encerre o tratamento na tela de edição." /> : null}
+      {meds.length === 0 ? <EmptyState icon="archive" title="Nada encerrado" text="Quando o médico suspender um remédio, encerre o tratamento na tela de edição." /> : null}
       <View style={{ gap: 10, marginTop: Spacing.three }}>
         {meds.map((m) => (
           <Card key={m.id} onPress={() => router.push(`/remedio/${m.id}`)}>

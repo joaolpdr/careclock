@@ -11,6 +11,7 @@ import type { DosageUnit } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDose, formatTime, parseTimeInput } from '@/lib/format';
 import { RegistrationHeader } from '@/ui/registration-header';
+import { Icon } from '@/ui/icon';
 import { AppText, Button, Card, Chip, ChipGroup, Field, Row, Screen, Segmented, Stepper, TextField } from '@/ui/primitives';
 
 const STEP: Record<DosageUnit, number> = { comprimido: 0.5, capsula: 1, ml: 0.5, gota: 1, unidade: 1, aplicacao: 1 };
@@ -96,9 +97,10 @@ export default function DoseScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Remover horário ${t}`}
                 style={[styles.timePill, { backgroundColor: theme.brandSoft }]}>
-                <AppText variant="bodyStrong" color="brandStrong">
-                  {t}  ✕
+                <AppText variant="time" color="brandStrong" style={{ fontSize: 17 }}>
+                  {t}
                 </AppText>
+                <Icon name="close" size={12} color="brandStrong" />
               </Pressable>
             ))}
           </View>
@@ -112,7 +114,7 @@ export default function DoseScreen() {
           </AppText>
           <ChipGroup>
             {QUICK_TIMES.filter((t) => !draft.times.includes(t)).map((t) => (
-              <Chip key={t} label={`＋ ${t}`} onPress={() => addTime(t)} />
+              <Chip key={t} label={t} onPress={() => addTime(t)} />
             ))}
           </ChipGroup>
           <Row style={{ marginTop: Spacing.two, alignItems: 'flex-start' }}>

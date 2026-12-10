@@ -1,14 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useProfiles } from '@/data/hooks';
+import { successBuzz } from '@/lib/haptics';
+import { Icon } from '@/ui/icon';
 import { AppText, Avatar, Button, Screen } from '@/ui/primitives';
 
 /** T26 — Dependente adicionado → 1º remédio (auditoria E2). */
 export default function DependentAddedScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const profile = useProfiles().find((p) => String(p.id) === id);
+  useEffect(successBuzz, []);
   if (!profile) return null;
   return (
     <Screen
@@ -18,7 +22,8 @@ export default function DependentAddedScreen() {
       footer={
         <>
           <Button
-            title={`＋ Adicionar o 1º remédio de ${profile.name}`}
+            title={`Adicionar o 1º remédio de ${profile.name}`}
+            icon={<Icon name="plus" size={18} color="onBrand" />}
             onPress={() => router.replace({ pathname: '/cadastro', params: { pessoa: String(profile.id) } })}
           />
           <Button title="Agora não" variant="ghost" onPress={() => router.back()} />
@@ -26,11 +31,11 @@ export default function DependentAddedScreen() {
       }>
       <View style={{ alignItems: 'center', gap: Spacing.three }}>
         <Avatar name={profile.name} color={profile.color} size={96} />
-        <AppText variant="heading" style={{ textAlign: 'center' }} accessibilityRole="header">
-          {profile.name} já está na família 🎉
+        <AppText variant="title" style={{ textAlign: 'center' }} accessibilityRole="header">
+          {profile.name} entrou no quadro da família
         </AppText>
         <AppText color="textSecondary" style={{ textAlign: 'center' }}>
-          Agora cadastre o 1º remédio para receber os lembretes.
+          A linha de {profile.name} ainda está vazia. Com o 1º remédio, os lembretes começam.
         </AppText>
       </View>
     </Screen>

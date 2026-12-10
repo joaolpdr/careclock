@@ -16,6 +16,7 @@ import { DEFAULT_VALIDITY_DAYS, requiresPrescription } from '@/domain/prescripti
 import type { DosageUnit, PrescriptionType, Schedule, TreatmentType } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDateBR, formatDose, parseDateBR, parseTimeInput, PRESCRIPTION_HINT, PRESCRIPTION_LABEL, todayLocal, unitLabel } from '@/lib/format';
+import { Icon } from '@/ui/icon';
 import {
   AppText,
   Button,
@@ -213,9 +214,10 @@ export default function EditMedicationScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Remover horário ${t}`}
                 style={[styles.timePill, { backgroundColor: theme.brandSoft }]}>
-                <AppText variant="bodyStrong" color="brandStrong">
-                  {t}  ✕
+                <AppText variant="time" color="brandStrong" style={{ fontSize: 17 }}>
+                  {t}
                 </AppText>
+                <Icon name="close" size={12} color="brandStrong" />
               </Pressable>
             ))}
           </View>

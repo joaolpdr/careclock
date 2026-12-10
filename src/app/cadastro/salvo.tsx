@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useMedication, useProfiles } from '@/data/hooks';
 import { scheduleFromRow } from '@/db/mappers';
-import { useTheme } from '@/hooks/use-theme';
-import { formatDose, formatSchedule } from '@/lib/format';
+import { formatDose, formatSchedule, formatTime } from '@/lib/format';
+import { successBuzz } from '@/lib/haptics';
+import { FridgeChart } from '@/ui/fridge-chart';
 import { profileLabel } from '@/ui/profile-filter';
 import { AppText, Button, Card, Screen } from '@/ui/primitives';
 
@@ -14,10 +16,10 @@ import { AppText, Button, Card, Screen } from '@/ui/primitives';
  * entra no Milestone 4, junto com os lembretes.
  */
 export default function SavedScreen() {
-  const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const med = useMedication(Number(id));
   const profile = useProfiles().find((p) => p.id === med?.profileId);
+  useEffect(successBuzz, []);
   if (!med) return null;
   const who = profile?.isOwner ? 'você' : profileLabel(profile);
 
@@ -37,19 +39,22 @@ export default function SavedScreen() {
         </>
       }>
       <View style={styles.center}>
-        <View style={[styles.check, { backgroundColor: theme.brand }]}>
-          <Text style={[styles.checkText, { color: theme.onBrand }]}>✓</Text>
-        </View>
-        <AppText variant="small" color="textSecondary">
-          Salvo para {who}
+        {/* A nova linha aparece no quadro, marcada com o marca-texto. */}
+        <FridgeChart
+          title={profile?.isOwner ? 'Seu quadro' : `Quadro de ${who}`}
+          lines={[{ time: formatTime(med.startsAt), text: [med.name, med.strength].filter(Boolean).join(' '), next: true }]}
+          style={styles.chart}
+        />
+        <AppText variant="title" style={{ textAlign: 'center' }} accessibilityRole="header">
+          Está no quadro
         </AppText>
-        <AppText variant="heading" style={{ textAlign: 'center' }} accessibilityRole="header">
-          {[med.name, med.strength].filter(Boolean).join(' ')} está na lista
+        <AppText color="textSecondary" style={{ textAlign: 'center' }}>
+          Salvo para {who}. A 1ª dose aparece em Hoje.
         </AppText>
       </View>
       <Card style={{ marginTop: Spacing.four }}>
         <AppText>
-          ⏰ {formatDose(med.doseAmount, med.unit)} · {formatSchedule(scheduleFromRow(med))}
+          {formatDose(med.doseAmount, med.unit)} · {formatSchedule(scheduleFromRow(med))}
         </AppText>
       </Card>
     </Screen>
@@ -58,6 +63,5 @@ export default function SavedScreen() {
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', gap: Spacing.two },
-  check: { width: 88, height: 88, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.two },
-  checkText: { fontSize: 44, fontWeight: '800' },
+  chart: { alignSelf: 'stretch', marginBottom: Spacing.four, marginHorizontal: Spacing.three },
 });

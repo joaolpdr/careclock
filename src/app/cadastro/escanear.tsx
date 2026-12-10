@@ -1,13 +1,14 @@
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { catalog, type CatalogEntry } from '@/catalog';
 import { Radius, Spacing } from '@/constants/theme';
 import { applyCatalogEntry, useMedicationDraft } from '@/data/medication-draft';
 import { useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/ui/icon';
 import { PickedCard } from '@/ui/picked-card';
 import { AppText, Button, Loading } from '@/ui/primitives';
 
@@ -46,7 +47,9 @@ export default function ScanScreen() {
     return (
       <SafeAreaView style={[styles.dark, styles.center]}>
         <View style={styles.deniedBody}>
-          <Text style={styles.bigIcon}>📷</Text>
+          <View style={styles.bigIcon}>
+            <Icon name="scan" size={56} tint="#FFFFFF" />
+          </View>
           <AppText variant="heading" style={styles.light} accessibilityRole="header">
             A câmera está desligada para o CareClock
           </AppText>
@@ -78,7 +81,7 @@ export default function ScanScreen() {
       <SafeAreaView style={{ flex: 1 }} pointerEvents="box-none">
         <View style={styles.top}>
           <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Fechar" style={styles.round}>
-            <Text style={styles.roundText}>✕</Text>
+            <Icon name="close" size={18} tint="#FFFFFF" />
           </Pressable>
           <AppText variant="bodyStrong" style={styles.light}>
             Escanear remédio
@@ -89,7 +92,7 @@ export default function ScanScreen() {
             accessibilityState={{ checked: torch }}
             accessibilityLabel="Lanterna"
             style={styles.round}>
-            <Text style={styles.roundText}>🔦</Text>
+            <Icon name="torch" size={18} tint={torch ? '#FFE27A' : '#FFFFFF'} />
           </Pressable>
         </View>
         <View style={styles.frameArea} pointerEvents="none">
@@ -104,7 +107,10 @@ export default function ScanScreen() {
         <View style={[styles.sheet, { backgroundColor: theme.background }]} accessibilityViewIsModal>
           {result.kind === 'found' ? (
             <>
-              <AppText color="textSecondary">✓ Encontramos este remédio</AppText>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="check" size={15} color="brand" />
+                <AppText color="textSecondary">Encontramos este remédio</AppText>
+              </View>
               <PickedCard entry={result.entry} />
               <Button
                 title="Usar este remédio"
@@ -137,11 +143,10 @@ const styles = StyleSheet.create({
   center: { justifyContent: 'space-between' },
   light: { color: '#FFFFFF' },
   deniedBody: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Spacing.four, gap: Spacing.one },
-  bigIcon: { fontSize: 56, marginBottom: Spacing.three },
+  bigIcon: { marginBottom: Spacing.three },
   actions: { padding: Spacing.four - 4, gap: Spacing.one },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.three },
   round: { width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-  roundText: { color: '#FFFFFF', fontSize: 18 },
   frameArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   frame: { width: 260, height: 120, borderWidth: 4, borderRadius: Radius.sm },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: Radius.lg, borderTopRightRadius: Radius.lg, padding: Spacing.four - 4, paddingBottom: Spacing.five },

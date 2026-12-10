@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { Radius, Spacing } from '@/constants/theme';
 import { applyCatalogEntry, useMedicationDraft } from '@/data/medication-draft';
 import { useTheme } from '@/hooks/use-theme';
 import { RegistrationHeader } from '@/ui/registration-header';
+import { Icon } from '@/ui/icon';
 import { PickedCard } from '@/ui/picked-card';
 import { AppText, Button, Field, Screen } from '@/ui/primitives';
 import { WhoPicker } from '@/ui/who-picker';
@@ -30,10 +30,8 @@ export default function PickMedicationScreen() {
       <WhoPicker value={draft.profileId} onChange={(profileId) => update({ profileId })} />
 
       <Field label="Nome do remédio" hint="Busque pelo nome da caixa ou pelo princípio ativo, ou escaneie a caixa.">
-        <View style={[styles.search, { borderColor: theme.brand, backgroundColor: theme.background }]}>
-          <AppText accessibilityElementsHidden importantForAccessibility="no">
-            🔍
-          </AppText>
+        <View style={[styles.search, { borderColor: theme.brand, backgroundColor: theme.surface }]}>
+          <Icon name="search" size={18} color="textSecondary" />
           <TextInput
             value={query}
             onChangeText={setQuery}
@@ -49,7 +47,7 @@ export default function PickMedicationScreen() {
             accessibilityRole="button"
             accessibilityLabel="Escanear a caixa com a câmera"
             style={[styles.scanButton, { backgroundColor: theme.brand }]}>
-            <SymbolView name={{ ios: 'barcode.viewfinder', android: 'qr_code_scanner', web: 'qr_code_scanner' }} tintColor={theme.onBrand} size={22} />
+            <Icon name="scan" size={22} color="onBrand" />
           </Pressable>
         </View>
       </Field>

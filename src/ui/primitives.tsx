@@ -16,23 +16,31 @@ import {
 } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, MinTouch, Radius, Spacing, type ThemeColor } from '@/constants/theme';
+import { Fonts, MaxContentWidth, MinTouch, Radius, Spacing, type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { initial } from '@/lib/format';
+import { selectionTick } from '@/lib/haptics';
+
+import { Icon, type IconName } from './icon';
 
 // ---------------------------------------------------------------- Texto
 
-type TextVariant = 'title' | 'heading' | 'subheading' | 'body' | 'bodyStrong' | 'small' | 'smallStrong' | 'eyebrow';
+type TextVariant = 'display' | 'title' | 'heading' | 'subheading' | 'body' | 'bodyStrong' | 'small' | 'smallStrong' | 'eyebrow' | 'time';
+
+const rounded = Fonts?.rounded;
 
 const textVariants: Record<TextVariant, TextStyle> = {
-  title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.5, lineHeight: 36 },
-  heading: { fontSize: 22, fontWeight: '700', letterSpacing: -0.2, lineHeight: 28 },
+  // SF Rounded nos títulos e números: amigável sem deixar de ser nativo. Tracking negativo só no texto grande.
+  display: { fontFamily: rounded, fontSize: 34, fontWeight: '800', letterSpacing: -0.8, lineHeight: 38 },
+  title: { fontFamily: rounded, fontSize: 30, fontWeight: '800', letterSpacing: -0.6, lineHeight: 35 },
+  heading: { fontFamily: rounded, fontSize: 22, fontWeight: '700', letterSpacing: -0.3, lineHeight: 27 },
   subheading: { fontSize: 17, fontWeight: '600', lineHeight: 23 },
   body: { fontSize: 17, lineHeight: 23 },
   bodyStrong: { fontSize: 17, fontWeight: '600', lineHeight: 23 },
   small: { fontSize: 15, lineHeight: 20 },
   smallStrong: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
-  eyebrow: { fontSize: 14, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', lineHeight: 18 },
+  eyebrow: { fontFamily: rounded, fontSize: 15, fontWeight: '700', lineHeight: 20 },
+  time: { fontFamily: rounded, fontSize: 22, fontWeight: '700', letterSpacing: -0.4, lineHeight: 26, fontVariant: ['tabular-nums'] },
 };
 
 export function AppText({
@@ -102,7 +110,7 @@ export function Card({
       ? { borderWidth: 2, borderColor: theme.border, backgroundColor: theme.background }
       : tone === 'selected'
         ? { borderWidth: 2, borderColor: theme.brand, backgroundColor: theme.brandSoft }
-        : { backgroundColor: theme.backgroundElement };
+        : { borderWidth: StyleSheet.hairlineWidth, borderColor: theme.border, backgroundColor: theme.surface, ...styles.paper };
   if (!onPress) return <View style={[styles.card, toneStyle, style]}>{children}</View>;
   return (
     <Pressable
@@ -207,15 +215,22 @@ export function Chip({
   const theme = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              selectionTick();
+              onPress();
+            }
+          : undefined
+      }
       accessibilityRole="button"
       accessibilityState={{ selected: !!selected }}
       style={({ pressed }) => [
         styles.chip,
         avatar ? { paddingLeft: 6 } : null,
         {
-          backgroundColor: selected ? theme.brandSoft : theme.backgroundElement,
-          borderColor: selected ? theme.brand : 'transparent',
+          backgroundColor: selected ? theme.brandSoft : theme.surface,
+          borderColor: selected ? theme.brand : theme.border,
         },
         pressed && styles.pressed,
       ]}>
@@ -241,10 +256,10 @@ export function ChipScroller({ children }: { children: ReactNode }) {
 
 type BadgeTone = 'neutral' | 'brand' | 'info' | 'warn' | 'danger' | 'controlled';
 
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: BadgeTone }) {
+export function Badge({ label, tone = 'neutral', icon }: { label: string; tone?: BadgeTone; icon?: IconName }) {
   const theme = useTheme();
   const tones: Record<BadgeTone, { bg: string; fg: string }> = {
-    neutral: { bg: theme.background, fg: theme.textSecondary },
+    neutral: { bg: theme.backgroundElement, fg: theme.textSecondary },
     brand: { bg: theme.brandSoft, fg: theme.brandStrong },
     info: { bg: theme.infoSoft, fg: theme.info },
     warn: { bg: theme.warnSoft, fg: theme.warn },
@@ -254,6 +269,7 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Badge
   const { bg, fg } = tones[tone];
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
+      {icon ? <Icon name={icon} size={13} tint={fg} /> : null}
       <Text style={[styles.badgeText, { color: fg }]}>{label}</Text>
     </View>
   );
@@ -276,7 +292,7 @@ export function Avatar({ name, color, size = 44 }: { name: string; color: string
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: size * 0.42 }}>{initial(name)}</Text>
+      <Text style={{ color: '#FFFFFF', fontFamily: rounded, fontWeight: '800', fontSize: size * 0.44 }}>{initial(name)}</Text>
     </View>
   );
 }
@@ -308,7 +324,7 @@ export function TextField({ error, style, ...rest }: TextInputProps & { error?: 
         placeholderTextColor={theme.textSecondary}
         style={[
           styles.input,
-          { borderColor: error ? theme.danger : theme.border, color: theme.text, backgroundColor: theme.background },
+          { borderColor: error ? theme.danger : theme.border, color: theme.text, backgroundColor: theme.surface },
           style,
         ]}
         {...rest}
@@ -343,8 +359,11 @@ export function Segmented<T extends string>({
             key={option.value}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
-            onPress={() => onChange(option.value)}
-            style={[styles.segment, on && { backgroundColor: theme.background, ...styles.segmentOn }]}>
+            onPress={() => {
+              if (!on) selectionTick();
+              onChange(option.value);
+            }}
+            style={[styles.segment, on && { backgroundColor: theme.surface, ...styles.segmentOn }]}>
             <AppText variant="smallStrong" color={on ? 'text' : 'textSecondary'} style={{ textAlign: 'center' }}>
               {option.label}
             </AppText>
@@ -377,13 +396,13 @@ export function Stepper({
       onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'increment' ? onIncrement() : onDecrement())}
       style={[styles.stepper, { borderColor: theme.border }]}>
       <Pressable onPress={onDecrement} accessibilityLabel="Diminuir" style={[styles.stepperButton, { backgroundColor: theme.backgroundElement }]}>
-        <Text style={[styles.stepperSign, { color: theme.brand }]}>−</Text>
+        <Icon name="minus" size={18} color="brand" />
       </Pressable>
       <AppText variant="bodyStrong" style={{ flex: 1, textAlign: 'center' }}>
         {label}
       </AppText>
       <Pressable onPress={onIncrement} accessibilityLabel="Aumentar" style={[styles.stepperButton, { backgroundColor: theme.backgroundElement }]}>
-        <Text style={[styles.stepperSign, { color: theme.brand }]}>＋</Text>
+        <Icon name="plus" size={18} color="brand" />
       </Pressable>
     </View>
   );
@@ -403,12 +422,15 @@ export function OptionRow({
   const theme = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (!selected) selectionTick();
+        onPress();
+      }}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
       style={({ pressed }) => [
         styles.option,
-        { borderColor: selected ? theme.brand : theme.border, backgroundColor: selected ? theme.brandSoft : 'transparent' },
+        { borderColor: selected ? theme.brand : theme.border, backgroundColor: selected ? theme.brandSoft : theme.surface },
         pressed && styles.pressed,
       ]}>
       <View style={[styles.radio, { borderColor: selected ? theme.brand : theme.textSecondary, borderWidth: selected ? 7 : 2 }]} />
@@ -428,15 +450,18 @@ export function Checkbox({ checked, onToggle, children }: { checked: boolean; on
   const theme = useTheme();
   return (
     <Pressable
-      onPress={onToggle}
+      onPress={() => {
+        selectionTick();
+        onToggle();
+      }}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
       style={[
         styles.option,
-        { borderColor: checked ? theme.brand : theme.border, backgroundColor: checked ? theme.brandSoft : 'transparent' },
+        { borderColor: checked ? theme.brand : theme.border, backgroundColor: checked ? theme.brandSoft : theme.surface },
       ]}>
       <View style={[styles.checkbox, { borderColor: checked ? theme.brand : theme.textSecondary, backgroundColor: checked ? theme.brand : 'transparent' }]}>
-        {checked ? <Text style={{ color: theme.onBrand, fontWeight: '800' }}>✓</Text> : null}
+        {checked ? <Icon name="check" size={15} color="onBrand" /> : null}
       </View>
       <View style={{ flex: 1 }}>{children}</View>
     </Pressable>
@@ -460,7 +485,7 @@ export function StepsBar({ step, total }: { step: number; total: number }) {
 
 export function ListGroup({ children }: { children: ReactNode }) {
   const theme = useTheme();
-  return <View style={[styles.list, { backgroundColor: theme.backgroundElement }]}>{children}</View>;
+  return <View style={[styles.list, styles.paper, { backgroundColor: theme.surface, borderColor: theme.border }]}>{children}</View>;
 }
 
 export function ListRow({
@@ -495,7 +520,7 @@ export function ListRow({
         ) : null}
       </View>
       {value ? <AppText color="textSecondary">{value}</AppText> : null}
-      {onPress && !danger ? <AppText color="textSecondary">›</AppText> : null}
+      {onPress && !danger ? <Icon name="chevron" size={13} color="textSecondary" /> : null}
     </View>
   );
   if (!onPress) return content;
@@ -508,12 +533,17 @@ export function ListRow({
 
 type NoticeTone = 'info' | 'warn' | 'danger' | 'brand';
 
-export function Notice({ icon, title, text, tone = 'info', children }: { icon?: string; title: string; text?: string; tone?: NoticeTone; children?: ReactNode }) {
+export function Notice({ icon, title, text, tone = 'info', children }: { icon?: IconName; title: string; text?: string; tone?: NoticeTone; children?: ReactNode }) {
   const theme = useTheme();
   const bg = { info: theme.infoSoft, warn: theme.warnSoft, danger: theme.dangerSoft, brand: theme.brandSoft }[tone];
+  const fg = ({ info: 'info', warn: 'warn', danger: 'danger', brand: 'brand' } as const)[tone];
   return (
     <View style={[styles.notice, { backgroundColor: bg }]} accessibilityRole="summary">
-      {icon ? <Text style={styles.noticeIcon}>{icon}</Text> : null}
+      {icon ? (
+        <View style={styles.noticeIcon}>
+          <Icon name={icon} size={19} color={fg} />
+        </View>
+      ) : null}
       <View style={{ flex: 1, gap: 2 }}>
         <AppText variant="bodyStrong">{title}</AppText>
         {text ? <AppText variant="small">{text}</AppText> : null}
@@ -523,13 +553,11 @@ export function Notice({ icon, title, text, tone = 'info', children }: { icon?: 
   );
 }
 
-export function EmptyState({ icon, title, text, children }: { icon: string; title: string; text: string; children?: ReactNode }) {
-  const theme = useTheme();
+/** Estado vazio: uma ilustração que mostra o produto (`art`) ou, na falta dela, um símbolo solto — sem azulejo colorido. */
+export function EmptyState({ icon, art, title, text, children }: { icon?: IconName; art?: ReactNode; title: string; text: string; children?: ReactNode }) {
   return (
     <View style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: theme.brandSoft }]}>
-        <Text style={{ fontSize: 44 }}>{icon}</Text>
-      </View>
+      {art ?? (icon ? <View style={styles.emptyIcon}><Icon name={icon} size={44} color="textSecondary" /></View> : null)}
       <AppText variant="heading" style={{ textAlign: 'center' }}>
         {title}
       </AppText>
@@ -552,36 +580,38 @@ export function Loading() {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: Spacing.four - 4, paddingBottom: Spacing.five, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   footer: { paddingHorizontal: Spacing.four - 4, paddingTop: 12, paddingBottom: Spacing.three, borderTopWidth: 1, gap: Spacing.one },
-  card: { borderRadius: Radius.md, padding: Spacing.three },
+  card: { borderRadius: Radius.md, borderCurve: 'continuous', padding: Spacing.three },
+  // Papel sobre a mesa: sombra baixa e quente, quase imperceptível.
+  paper: { shadowColor: '#5A4630', shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   sectionTitle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: Spacing.four, marginBottom: 10 },
-  pressed: { opacity: 0.7 },
+  // Feedback no toque: encolhe de leve, como algo físico sendo apertado.
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.92 },
   disabled: { opacity: 0.45 },
   button: { minHeight: 54, borderRadius: Radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.two, paddingHorizontal: Spacing.four },
   buttonCompact: { minHeight: MinTouch - 4, paddingHorizontal: Spacing.three },
   buttonText: { fontSize: 17, fontWeight: '700' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44, paddingHorizontal: Spacing.three, borderRadius: 22, borderWidth: 2 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44, paddingHorizontal: Spacing.three, borderRadius: 22, borderWidth: 1.5 },
   chipGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   chipScroller: { marginHorizontal: -(Spacing.four - 4), flexGrow: 0 },
-  badge: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 14, justifyContent: 'center' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 28, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8, borderCurve: 'continuous' },
   badgeText: { fontSize: 14, fontWeight: '600' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: Spacing.two },
   field: { marginTop: 18 },
-  input: { minHeight: 52, borderRadius: Radius.sm, borderWidth: 1.5, paddingHorizontal: 14, fontSize: 17 },
-  segmented: { flexDirection: 'row', borderRadius: 14, padding: 4 },
+  input: { minHeight: 52, borderRadius: Radius.sm, borderCurve: 'continuous', borderWidth: 1.5, paddingHorizontal: 14, fontSize: 17 },
+  segmented: { flexDirection: 'row', borderRadius: 14, borderCurve: 'continuous', padding: 4 },
   segment: { flex: 1, minHeight: 46, borderRadius: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one },
   segmentOn: { shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderRadius: Radius.sm, overflow: 'hidden', minHeight: 52 },
+  stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderRadius: Radius.sm, borderCurve: 'continuous', overflow: 'hidden', minHeight: 52 },
   stepperButton: { width: 56, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  stepperSign: { fontSize: 24, fontWeight: '700' },
-  option: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderWidth: 2, borderRadius: Radius.md, padding: 14, marginTop: Spacing.two },
+  option: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderWidth: 1.5, borderRadius: Radius.md, borderCurve: 'continuous', padding: 14, marginTop: Spacing.two },
   radio: { width: 22, height: 22, borderRadius: 11, marginTop: 1 },
   checkbox: { width: 26, height: 26, borderRadius: 7, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   steps: { flexDirection: 'row', gap: 6, marginVertical: Spacing.one },
   stepBar: { flex: 1, height: 5, borderRadius: 3 },
-  list: { borderRadius: Radius.md, paddingHorizontal: Spacing.three },
+  list: { borderRadius: Radius.md, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.three },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 10 },
-  notice: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderRadius: Radius.md, paddingHorizontal: Spacing.three, paddingVertical: 14, marginTop: Spacing.two },
-  noticeIcon: { fontSize: 20, marginTop: 1 },
+  notice: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderRadius: Radius.md, borderCurve: 'continuous', paddingHorizontal: Spacing.three, paddingVertical: 14, marginTop: Spacing.two },
+  noticeIcon: { marginTop: 2 },
   empty: { alignItems: 'center', paddingTop: 36, paddingHorizontal: 12 },
-  emptyIcon: { width: 96, height: 96, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
+  emptyIcon: { marginBottom: 18 },
 });

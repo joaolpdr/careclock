@@ -1,21 +1,28 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { ProfileColors, Radius, Spacing } from '@/constants/theme';
+import { ProfileColors, Spacing } from '@/constants/theme';
 import { db, repositories } from '@/db/client';
 import { SettingKeys } from '@/db/repositories/settings';
-import { useTheme } from '@/hooks/use-theme';
+import { FridgeChart } from '@/ui/fridge-chart';
+import { Icon, type IconName } from '@/ui/icon';
 import { AppText, Button, Checkbox, Field, Screen, TextField } from '@/ui/primitives';
 
-const BENEFITS = [
-  { icon: '⏰', title: 'Lembrete na hora certa', text: 'Para você e para quem você cuida.' },
-  { icon: '📄', title: 'Receita sem susto', text: 'Avisamos antes de a receita vencer.' },
-  { icon: '🧳', title: 'Mala pronta', text: 'Calculamos quanto levar na viagem.' },
+const BENEFITS: { icon: IconName; text: string }[] = [
+  { icon: 'alarm', text: 'Avisa na hora da dose, sua e de quem você cuida.' },
+  { icon: 'prescription', text: 'Lembra da receita antes de ela vencer.' },
+  { icon: 'trip', text: 'Calcula quantos comprimidos levar na viagem.' },
+];
+
+/** Exemplo do quadro na abertura: mostra o produto em vez de um logo genérico. */
+const SAMPLE = [
+  { time: '08:00', text: 'Losartana · Mãe', done: true },
+  { time: '14:00', text: 'Amoxicilina · Filha', next: true },
+  { time: '22:00', text: 'Clonazepam · Você' },
 ];
 
 /** T7 — Boas-vindas e consentimento (US-01, US-40). */
 export default function WelcomeScreen() {
-  const theme = useTheme();
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,31 +52,25 @@ export default function WelcomeScreen() {
           </AppText>
         </>
       }>
+      <FridgeChart title="Remédios da família" lines={SAMPLE} style={styles.chart} />
+
       <View style={styles.hero}>
-        <View style={[styles.logo, { backgroundColor: theme.brand }]}>
-          <Text style={styles.logoText}>⏰</Text>
-        </View>
-        <AppText variant="title" accessibilityRole="header">
+        <AppText variant="display" accessibilityRole="header">
           CareClock
         </AppText>
-        <AppText color="textSecondary" style={styles.center}>
-          O cuidado com os remédios da família, num só lugar.
+        <AppText variant="subheading" color="textSecondary">
+          O quadro de remédios da geladeira, agora no bolso.
         </AppText>
       </View>
 
-      {BENEFITS.map((b) => (
-        <View key={b.title} style={styles.benefit}>
-          <View style={[styles.benefitIcon, { backgroundColor: theme.brandSoft }]}>
-            <Text style={{ fontSize: 20 }}>{b.icon}</Text>
+      <View style={{ gap: Spacing.two, marginTop: Spacing.two }}>
+        {BENEFITS.map((b) => (
+          <View key={b.icon} style={styles.benefit}>
+            <Icon name={b.icon} size={18} color="brand" />
+            <AppText style={{ flex: 1 }}>{b.text}</AppText>
           </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="bodyStrong">{b.title}</AppText>
-            <AppText variant="small" color="textSecondary">
-              {b.text}
-            </AppText>
-          </View>
-        </View>
-      ))}
+        ))}
+      </View>
 
       <Field label="Como podemos te chamar?">
         <TextField
@@ -101,9 +102,7 @@ export default function WelcomeScreen() {
 
 const styles = StyleSheet.create({
   center: { textAlign: 'center', marginTop: Spacing.one },
-  hero: { alignItems: 'center', paddingTop: Spacing.four, paddingBottom: Spacing.two, gap: Spacing.one },
-  logo: { width: 88, height: 88, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.three },
-  logoText: { fontSize: 44 },
-  benefit: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 10 },
-  benefitIcon: { width: 40, height: 40, borderRadius: Radius.sm + 2, alignItems: 'center', justifyContent: 'center' },
+  chart: { marginTop: Spacing.five, marginHorizontal: Spacing.three },
+  hero: { paddingTop: Spacing.five, gap: Spacing.one },
+  benefit: { flexDirection: 'row', gap: 12, alignItems: 'center' },
 });

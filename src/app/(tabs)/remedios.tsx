@@ -7,6 +7,7 @@ import { useActiveMedications, useProfiles, usePrescriptions } from '@/data/hook
 import { buildMedicationView, latestPrescriptionByMedication } from '@/data/medication-view';
 import { MedicationCard } from '@/ui/medication-card';
 import { ProfileFilter, type ProfileFilterValue } from '@/ui/profile-filter';
+import { Icon } from '@/ui/icon';
 import { AppText, Button, EmptyState, LinkButton, Screen, SectionTitle } from '@/ui/primitives';
 
 /** T2 / T20 — Remédios por pessoa (US-04, US-08, US-24). */
@@ -40,7 +41,7 @@ export default function MedicationsScreen() {
 
       {views.length === 0 ? (
         <EmptyState
-          icon="💊"
+          icon="pill"
           title={selected && !selected.isOwner ? `${selected.name} ainda não tem remédios` : 'Nenhum remédio ainda'}
           text="Cadastre o primeiro para receber os lembretes das doses."
         />
@@ -69,7 +70,7 @@ export default function MedicationsScreen() {
       ) : null}
 
       {/* Dentro da rolagem: a barra de abas nativa flutua sobre um rodapé fixo. */}
-      <Button title="＋ Adicionar remédio" style={{ marginTop: Spacing.four }} onPress={() => router.push(addHref as '/cadastro')} />
+      <Button title="Adicionar remédio" icon={<Icon name="plus" size={18} color="onBrand" />} style={{ marginTop: Spacing.four }} onPress={() => router.push(addHref as '/cadastro')} />
       <View style={{ marginTop: Spacing.two }}>
         <LinkButton
           title="Ver tratamentos encerrados"

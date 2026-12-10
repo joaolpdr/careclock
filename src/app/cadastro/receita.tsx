@@ -22,6 +22,7 @@ import {
   unitLabel,
 } from '@/lib/format';
 import { RegistrationHeader } from '@/ui/registration-header';
+import { Icon, type IconName } from '@/ui/icon';
 import { AppText, Button, Card, Field, LinkButton, OptionRow, Row, Screen, SectionTitle, Segmented, TextField } from '@/ui/primitives';
 
 const TYPES: PrescriptionType[] = ['ISENTO', 'SIMPLES', 'CONTROLE_ESPECIAL', 'ANTIMICROBIANO'];
@@ -215,17 +216,28 @@ export default function PrescriptionAndStockScreen() {
           {draft.treatmentType === 'TEMPORARY' ? ` · ${draft.durationDays} dias` : ''} · {PRESCRIPTION_LABEL[draft.prescriptionType]}
         </AppText>
         <View style={{ marginTop: 10, gap: Spacing.two }}>
-          <AppText variant="small">⏰  {formatDose(draft.doseAmount, draft.unit)} · {formatSchedule(draftSchedule(draft))}</AppText>
-          <AppText variant="small">
-            📦  {draft.stockLater || stock == null ? 'Estoque: adicionar depois' : `${stock} ${unitLabel(draft.unit, stock)} em casa`}
-          </AppText>
+          <SummaryLine icon="alarm">{`${formatDose(draft.doseAmount, draft.unit)} · ${formatSchedule(draftSchedule(draft))}`}</SummaryLine>
+          <SummaryLine icon="stock">
+            {draft.stockLater || stock == null ? 'Estoque: adicionar depois' : `${stock} ${unitLabel(draft.unit, stock)} em casa`}
+          </SummaryLine>
           {needsRx ? (
-            <AppText variant="small">
-              📄  {draft.rxLater || !renewal ? 'Receita: adicionar depois' : `Receita vence em ${formatDayMonth(renewal.expiresOn)}`}
-            </AppText>
+            <SummaryLine icon="prescription">
+              {draft.rxLater || !renewal ? 'Receita: adicionar depois' : `Receita vence em ${formatDayMonth(renewal.expiresOn)}`}
+            </SummaryLine>
           ) : null}
         </View>
       </Card>
     </Screen>
+  );
+}
+
+function SummaryLine({ icon, children }: { icon: IconName; children: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Icon name={icon} size={15} color="textSecondary" />
+      <AppText variant="small" style={{ flex: 1 }}>
+        {children}
+      </AppText>
+    </View>
   );
 }
