@@ -1,0 +1,99 @@
+import { sql } from 'drizzle-orm';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+import type {
+  DosageUnit,
+  LocalDate,
+  LocalTime,
+  PrescriptionType,
+  TreatmentType,
+} from '@/domain/types';
+
+const createdAt = () =>
+  integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`);
+
+/** Titular e dependentes. */
+export const profiles = sqliteTable('profiles', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  isOwner: integer('is_owner', { mode: 'boolean' }).notNull().default(false),
+  /** Ex.: "filho", "mãe" — livre, só para dependentes. */
+  relationship: text('relationship'),
+  birthDate: text('birth_date').$type<LocalDate>(),
+  color: text('color'),
+  createdAt: createdAt(),
+});
+
+export const medications = sqliteTable(
+  'medications',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    profileId: integer('profile_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Concentração, ex.: "50 mcg", "850 mg". */
+    strength: text('strength'),
+    unit: text('unit').$type<DosageUnit>().notNull(),
+    treatmentType: text('treatment_type').$type<TreatmentType>().notNull(),
+    prescriptionType: text('prescription_type').$type<PrescriptionType>().notNull(),
+    startsAt: integer('starts_at', { mode: 'timestamp_ms' }).notNull(),
+    durationDays: integer('duration_days'),
+    scheduleKind: text('schedule_kind').$type<'FIXED_TIMES' | 'INTERVAL'>().notNull(),
+    scheduleTimes: text('schedule_times', { mode: 'json' }).$type<LocalTime[]>(),
+    intervalHours: real('interval_hours'),
+    doseAmount: real('dose_amount').notNull(),
+    stockQuantity: real('stock_quantity').notNull().default(0),
+    unitsPerPackage: real('units_per_package'),
+    lowStockLeadDays: integer('low_stock_lead_days').notNull().default(7),
+    renewalLeadDays: integer('renewal_lead_days').notNull().default(7),
+    instructions: text('instructions'),
+    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('medications_profile_idx').on(t.profileId)],
+);
+
+/** Histórico de receitas; a vigente é a de maior `issuedOn`. */
+export const prescriptions = sqliteTable(
+  'prescriptions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    medicationId: integer('medication_id')
+      .notNull()
+      .references(() => medications.id, { onDelete: 'cascade' }),
+    issuedOn: text('issued_on').$type<LocalDate>().notNull(),
+    validityDays: integer('validity_days').notNull(),
+    prescriber: text('prescriber'),
+    photoUri: text('photo_uri'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('prescriptions_medication_idx').on(t.medicationId, t.issuedOn)],
+);
+
+export type DoseStatus = 'TAKEN' | 'SKIPPED' | 'SNOOZED';
+
+export const doseLogs = sqliteTable(
+  'dose_logs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    medicationId: integer('medication_id')
+      .notNull()
+      .references(() => medications.id, { onDelete: 'cascade' }),
+    scheduledAt: integer('scheduled_at', { mode: 'timestamp_ms' }).notNull(),
+    recordedAt: integer('recorded_at', { mode: 'timestamp_ms' }).notNull(),
+    status: text('status').$type<DoseStatus>().notNull(),
+    amount: real('amount').notNull(),
+  },
+  (t) => [uniqueIndex('dose_logs_unique_idx').on(t.medicationId, t.scheduledAt)],
+);
+
+export type ProfileRow = typeof profiles.$inferSelect;
+export type NewProfileRow = typeof profiles.$inferInsert;
+export type MedicationRow = typeof medications.$inferSelect;
+export type NewMedicationRow = typeof medications.$inferInsert;
+export type PrescriptionRow = typeof prescriptions.$inferSelect;
+export type NewPrescriptionRow = typeof prescriptions.$inferInsert;
+export type DoseLogRow = typeof doseLogs.$inferSelect;
