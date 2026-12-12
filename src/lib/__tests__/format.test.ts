@@ -3,6 +3,7 @@ import {
   formatDateBR,
   formatDayMonth,
   formatDose,
+  formatDuration,
   formatLongDate,
   formatSchedule,
   parseDateBR,
@@ -42,5 +43,15 @@ describe('format', () => {
     expect(formatLongDate(new Date(2026, 11, 7))).toBe('Segunda-feira, 7 de dezembro');
     expect(formatSchedule({ kind: 'FIXED_TIMES', times: ['08:00', '20:00'] })).toBe('2× ao dia · 08:00, 20:00');
     expect(formatSchedule({ kind: 'INTERVAL', intervalHours: 8 })).toBe('8 em 8h');
+  });
+});
+
+describe('formatDuration', () => {
+  it('minutos, horas e horas com minutos', () => {
+    expect(formatDuration(0)).toBe('0 min');
+    expect(formatDuration(25)).toBe('25 min');
+    expect(formatDuration(60)).toBe('1h');
+    expect(formatDuration(101)).toBe('1h41');
+    expect(formatDuration(125)).toBe('2h05');
   });
 });

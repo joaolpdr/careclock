@@ -77,10 +77,13 @@ export function formatLongDate(date: Date): string {
   return `${WEEKDAYS[date.getDay()]}, ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
 }
 
-export function greeting(date: Date): string {
-  const h = date.getHours();
-  // Madrugada (0h–4h) ainda é "noite" para quem está acordado cuidando de alguém.
-  return h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+/** "25 min", "1h", "1h41" — tempo de atraso ou de adiamento. */
+export function formatDuration(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? `${h}h${String(rest).padStart(2, '0')}` : `${h}h`;
 }
 
 /** "1× ao dia · 06:00", "2× ao dia · 08:00, 20:00", "8 em 8h". */

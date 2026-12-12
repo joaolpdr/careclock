@@ -103,6 +103,14 @@ export const doseLogs = sqliteTable(
     recordedAt: integer('recorded_at', { mode: 'timestamp_ms' }).notNull(),
     status: text('status').$type<DoseStatus>().notNull(),
     amount: real('amount').notNull(),
+    /** Horário real em que a dose foi dada (RF-14). Só para TAKEN. */
+    takenAt: integer('taken_at', { mode: 'timestamp_ms' }),
+    /** Até quando a dose foi adiada. Só para SNOOZED. */
+    snoozedUntil: integer('snoozed_until', { mode: 'timestamp_ms' }),
+    /** Motivo opcional de ter pulado a dose (US-17). */
+    note: text('note'),
+    /** Quem registrou (RNF-11). Sem conta ainda: o perfil do titular do aparelho. */
+    recordedByProfileId: integer('recorded_by_profile_id'),
   },
   (t) => [uniqueIndex('dose_logs_unique_idx').on(t.medicationId, t.scheduledAt)],
 );

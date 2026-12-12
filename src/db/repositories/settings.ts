@@ -7,6 +7,8 @@ import type { AppDatabase } from '../types';
 export const SettingKeys = {
   /** ISO do instante em que o titular consentiu com o uso de dados de saúde (LGPD). */
   healthDataConsentAt: 'health_data_consent_at',
+  /** Minutos depois do horário para a dose aparecer como atrasada (RF-16). */
+  lateToleranceMinutes: 'late_tolerance_minutes',
 } as const;
 
 export type SettingKey = (typeof SettingKeys)[keyof typeof SettingKeys];

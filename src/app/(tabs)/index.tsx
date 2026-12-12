@@ -3,10 +3,16 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radius, Spacing } from '@/constants/theme';
-import { useActiveMedications, useOnboardingState, useProfiles } from '@/data/hooks';
+import { takeDose } from '@/data/dose-actions';
+import { useActiveMedications, useDoseLogs, useLateTolerance, useNow, useOnboardingState, useProfiles } from '@/data/hooks';
 import { dosesForDay, periodOf, type DayPeriod, type TodayDose } from '@/data/medication-view';
+import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
+import { doseState, summarizeDay, type DoseState, type DoseStateInfo } from '@/domain/dose-state';
+import type { DoseLogRow } from '@/db/schema';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDose, formatLongDate, formatTime } from '@/lib/format';
+import { formatDose, formatDuration, formatLongDate, formatTime } from '@/lib/format';
+import { successBuzz } from '@/lib/haptics';
+import { RemindersOffBanner } from '@/ui/reminders-off-banner';
 import { FridgeChart, Highlight } from '@/ui/fridge-chart';
 import { Icon, type IconName } from '@/ui/icon';
 import { ProfileFilter, profileLabel, type ProfileFilterValue } from '@/ui/profile-filter';
@@ -14,24 +20,38 @@ import { AppText, Avatar, Button, EmptyState, Screen } from '@/ui/primitives';
 
 const PERIOD_ICON: Record<DayPeriod, IconName> = { Madrugada: 'night', Manhã: 'dawn', Tarde: 'morning', Noite: 'night' };
 
-/** T1 / T19 — Hoje: doses do dia (US-14) ou o estado vazio do 1º uso (US-01). */
+/** T1 / T19 — Hoje: doses do dia com o que já foi feito (US-14, US-17, US-18) ou o estado vazio do 1º uso. */
 export default function TodayScreen() {
-  const now = new Date();
+  const now = useNow();
+  const dayKey = toLocalDate(now);
   const { owner } = useOnboardingState();
   const profiles = useProfiles();
   const meds = useActiveMedications();
+  const tolerance = useLateTolerance();
   const [filter, setFilter] = useState<ProfileFilterValue>('all');
 
+  const [dayStart, dayEnd] = useMemo(() => {
+    const start = parseLocalDate(dayKey);
+    return [start, addDays(start, 1)];
+  }, [dayKey]);
+  const logs = useDoseLogs(dayStart, dayEnd);
+
   const profilesById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
-  const doses = useMemo(
-    () => dosesForDay(meds, profilesById, new Date()).filter((d) => filter === 'all' || d.med.profileId === filter),
-    [meds, profilesById, filter],
-  );
+  const doses = useMemo(() => {
+    const logByKey = new Map(logs.map((l) => [`${l.medicationId}-${l.scheduledAt.getTime()}`, l]));
+    return dosesForDay(meds, profilesById, dayStart)
+      .filter((d) => filter === 'all' || d.med.profileId === filter)
+      .map((d) => {
+        const log = logByKey.get(d.key);
+        return { ...d, log, info: doseState(d.at, log, now, tolerance) };
+      });
+  }, [meds, profilesById, dayStart, logs, filter, now, tolerance]);
 
   // O título responde à pergunta de quem abre o app: "o que tenho que fazer agora?".
-  const next = doses.find((d) => d.at >= now);
-  const people = new Set(doses.map((d) => d.med.profileId)).size;
-  const summary = `${doses.length} dose${doses.length === 1 ? '' : 's'} hoje${people > 1 ? ` · ${people} pessoas` : ''}`;
+  const next = doses
+    .filter((d) => d.info.state === 'UPCOMING' || d.info.state === 'DUE' || d.info.state === 'SNOOZED')
+    .sort((a, b) => a.info.dueAt.getTime() - b.info.dueAt.getTime())[0];
+  const day = summarizeDay(doses.map((d) => d.info.state));
 
   const header = (
     <View style={styles.header}>
@@ -41,20 +61,30 @@ export default function TodayScreen() {
       {meds.length ? (
         <>
           {next ? (
-            <View style={styles.headline} accessible accessibilityRole="header" accessibilityLabel={`Próxima dose às ${formatTime(next.at)}`}>
+            <View style={styles.headline} accessible accessibilityRole="header" accessibilityLabel={`Próxima dose às ${formatTime(next.info.dueAt)}`}>
               <AppText variant="display">Próxima às </AppText>
               <Highlight>
                 <AppText variant="display" style={{ fontVariant: ['tabular-nums'] }}>
-                  {formatTime(next.at)}
+                  {formatTime(next.info.dueAt)}
                 </AppText>
               </Highlight>
             </View>
           ) : (
             <AppText variant="display" accessibilityRole="header">
-              Nada mais para hoje
+              {day.late ? `${day.late} dose${day.late === 1 ? '' : 's'} atrasada${day.late === 1 ? '' : 's'}` : 'Tudo certo por hoje'}
             </AppText>
           )}
-          <AppText color="textSecondary">{next ? summary : 'Descanse. Amanhã o quadro recomeça.'}</AppText>
+          <View style={styles.summary}>
+            <AppText color="textSecondary">
+              {day.total ? `${day.taken} de ${day.total} dose${day.total === 1 ? '' : 's'} tomada${day.total === 1 ? '' : 's'}` : 'Nenhuma dose hoje'}
+            </AppText>
+            {day.late && next ? (
+              <AppText variant="bodyStrong" color="danger">
+                · {day.late} atrasada{day.late === 1 ? '' : 's'}
+              </AppText>
+            ) : null}
+          </View>
+          <DayTicks states={doses.map((d) => d.info.state)} />
         </>
       ) : null}
     </View>
@@ -84,7 +114,7 @@ export default function TodayScreen() {
     );
   }
 
-  const groups = new Map<DayPeriod, TodayDose[]>();
+  const groups = new Map<DayPeriod, DoseItem[]>();
   for (const dose of doses) {
     const period = periodOf(dose.at);
     groups.set(period, [...(groups.get(period) ?? []), dose]);
@@ -93,6 +123,9 @@ export default function TodayScreen() {
   return (
     <Screen>
       {header}
+      <View style={{ marginBottom: Spacing.three }}>
+        <RemindersOffBanner />
+      </View>
       <ProfileFilter profiles={profiles} value={filter} onChange={setFilter} />
       {doses.length === 0 ? (
         <AppText color="textSecondary" style={{ marginTop: Spacing.four }}>
@@ -109,7 +142,7 @@ export default function TodayScreen() {
           </View>
           <View style={{ gap: Spacing.two }}>
             {items.map((dose) => (
-              <DoseRow key={dose.key} dose={dose} past={dose.at < now} isNext={dose.key === next?.key} />
+              <DoseRow key={dose.key} dose={dose} isNext={dose.key === next?.key} />
             ))}
           </View>
         </View>
@@ -118,39 +151,101 @@ export default function TodayScreen() {
   );
 }
 
-function DoseRow({ dose, past, isNext }: { dose: TodayDose; past: boolean; isNext: boolean }) {
+type DoseItem = TodayDose & { log: DoseLogRow | undefined; info: DoseStateInfo };
+
+/** Tracinhos do dia, como riscos no quadro: verde = tomada, vermelho = atrasada. */
+function DayTicks({ states }: { states: DoseState[] }) {
+  const theme = useTheme();
+  if (states.length < 2) return null;
+  const color = (s: DoseState) =>
+    s === 'TAKEN' ? theme.brand : s === 'LATE' || s === 'MISSED' ? theme.danger : s === 'SKIPPED' ? theme.textSecondary : theme.backgroundSelected;
+  return (
+    <View style={styles.ticks} accessible={false} importantForAccessibility="no-hide-descendants">
+      {states.map((s, i) => (
+        <View key={i} style={[styles.tick, { backgroundColor: color(s) }]} />
+      ))}
+    </View>
+  );
+}
+
+function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
   const theme = useTheme();
   const time = formatTime(dose.at);
   const who = profileLabel(dose.profile);
   const name = [dose.med.name, dose.med.strength].filter(Boolean).join(' ');
+  const { state, minutesPastDue, dueAt } = dose.info;
+  const resolved = state === 'TAKEN' || state === 'SKIPPED';
+
+  const statusLine =
+    state === 'LATE'
+      ? { text: `Atrasada há ${formatDuration(minutesPastDue)}`, color: 'danger' as const }
+      : state === 'SNOOZED'
+        ? { text: `Adiada para ${formatTime(dueAt)}`, color: 'warn' as const }
+        : state === 'TAKEN'
+          ? { text: `Tomada às ${dose.log?.takenAt ? formatTime(dose.log.takenAt) : time}`, color: 'brand' as const }
+          : state === 'SKIPPED'
+            ? { text: 'Pulada', color: 'textSecondary' as const }
+            : null;
+
+  const openSheet = () =>
+    router.push({ pathname: '/dose', params: { med: String(dose.med.id), at: String(dose.at.getTime()) } });
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${isNext ? 'Próxima dose, ' : ''}${time}, ${name}, ${who}, ${formatDose(dose.med.doseAmount, dose.med.unit)}`}
-      onPress={() => router.push(`/remedio/${dose.med.id}`)}
+      accessibilityLabel={`${isNext ? 'Próxima dose, ' : ''}${time}, ${name}, ${who}, ${formatDose(dose.med.doseAmount, dose.med.unit)}${statusLine ? `, ${statusLine.text}` : ''}`}
+      accessibilityHint="Abre as opções da dose"
+      onPress={openSheet}
       style={({ pressed }) => [
         styles.dose,
         {
           backgroundColor: theme.surface,
-          borderColor: isNext ? theme.text : theme.border,
-          borderWidth: isNext ? 1.5 : StyleSheet.hairlineWidth,
-          opacity: past ? 0.55 : 1,
+          borderColor: state === 'LATE' ? theme.danger : isNext ? theme.text : theme.border,
+          borderWidth: isNext || state === 'LATE' ? 1.5 : StyleSheet.hairlineWidth,
+          opacity: resolved ? 0.62 : 1,
         },
         pressed && styles.pressed,
       ]}>
       <View style={styles.doseTime}>
         <Highlight active={isNext}>
-          <AppText variant="time">{time}</AppText>
+          <AppText variant="time" style={state === 'SKIPPED' ? styles.struck : undefined}>
+            {time}
+          </AppText>
         </Highlight>
       </View>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, gap: 2 }}>
         <AppText variant="bodyStrong">{name}</AppText>
-        <AppText variant="small" color="textSecondary">
-          {who} · {formatDose(dose.med.doseAmount, dose.med.unit)}
-        </AppText>
+        <View style={styles.who}>
+          {/* A cor da pessoa vive no avatar — sem faixa colorida na lateral do cartão. */}
+          <Avatar name={dose.profile?.name ?? '?'} color={dose.profile?.color ?? null} size={20} />
+          <AppText variant="small" color="textSecondary" style={{ flexShrink: 1 }}>
+            {who} · {formatDose(dose.med.doseAmount, dose.med.unit)}
+          </AppText>
+        </View>
+        {statusLine ? (
+          <AppText variant="smallStrong" color={statusLine.color}>
+            {statusLine.text}
+          </AppText>
+        ) : null}
       </View>
-      {/* A cor da pessoa vive no avatar — sem faixa colorida na lateral do cartão. */}
-      <Avatar name={dose.profile?.name ?? '?'} color={dose.profile?.color ?? null} size={30} />
+      {state === 'TAKEN' ? (
+        <View style={[styles.done, { backgroundColor: theme.brand }]}>
+          <Icon name="check" size={16} color="onBrand" />
+        </View>
+      ) : state === 'SKIPPED' ? (
+        <Icon name="skip" size={18} color="textSecondary" />
+      ) : (
+        <Button
+          title="Tomei"
+          compact
+          variant={state === 'UPCOMING' || state === 'SNOOZED' ? 'secondary' : 'primary'}
+          accessibilityLabel={`Tomei ${name}`}
+          onPress={() => {
+            takeDose(dose.med.id, dose.at);
+            successBuzz();
+          }}
+        />
+      )}
     </Pressable>
   );
 }
@@ -158,6 +253,9 @@ function DoseRow({ dose, past, isNext }: { dose: TodayDose; past: boolean; isNex
 const styles = StyleSheet.create({
   header: { marginTop: Spacing.two, marginBottom: Spacing.three, gap: Spacing.one },
   headline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end' },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  ticks: { flexDirection: 'row', gap: 4, marginTop: Spacing.two },
+  tick: { flex: 1, maxWidth: 28, height: 6, borderRadius: 3 },
   period: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.four, marginBottom: Spacing.two },
   dose: {
     flexDirection: 'row',
@@ -166,8 +264,9 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     borderCurve: 'continuous',
     paddingVertical: 14,
-    paddingHorizontal: Spacing.three,
-    minHeight: 68,
+    paddingLeft: Spacing.three,
+    paddingRight: 12,
+    minHeight: 72,
     shadowColor: '#5A4630',
     shadowOpacity: 0.06,
     shadowRadius: 6,
@@ -175,5 +274,8 @@ const styles = StyleSheet.create({
   },
   pressed: { transform: [{ scale: 0.98 }] },
   doseTime: { width: 64 },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  struck: { textDecorationLine: 'line-through' },
+  done: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginRight: 6 },
   emptyChart: { alignSelf: 'stretch', marginBottom: Spacing.four, marginHorizontal: Spacing.two },
 });

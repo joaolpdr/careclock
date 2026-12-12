@@ -150,6 +150,51 @@ describe('dose logs', () => {
     expect(logs[0].status).toBe('SKIPPED');
   });
 
+  it('guarda horário real, motivo, adiamento e autor; limpa o que não vale para o novo status', () => {
+    const owner = profilesRepo.createOwner({ name: 'João' });
+    const med = medsRepo.create(levotiroxina(owner.id));
+    const dose = at(2026, 12, 5, 6);
+
+    const snoozed = logsRepo.record(med.id, dose, 'SNOOZED', at(2026, 12, 5, 6), { snoozedUntil: at(2026, 12, 5, 7) });
+    expect(snoozed.snoozedUntil).toEqual(at(2026, 12, 5, 7));
+    expect(snoozed.takenAt).toBeNull();
+
+    const taken = logsRepo.record(med.id, dose, 'TAKEN', at(2026, 12, 5, 9), {
+      takenAt: at(2026, 12, 5, 7),
+      recordedByProfileId: owner.id,
+    });
+    expect(taken.takenAt).toEqual(at(2026, 12, 5, 7));
+    expect(taken.snoozedUntil).toBeNull();
+    expect(taken.recordedByProfileId).toBe(owner.id);
+
+    const skipped = logsRepo.record(med.id, dose, 'SKIPPED', at(2026, 12, 5, 10), { note: 'Passei mal' });
+    expect(skipped.note).toBe('Passei mal');
+    expect(skipped.takenAt).toBeNull();
+  });
+
+  it('adiar exige até quando', () => {
+    const owner = profilesRepo.createOwner({ name: 'João' });
+    const med = medsRepo.create(levotiroxina(owner.id));
+    expect(() => logsRepo.record(med.id, at(2026, 12, 5, 6), 'SNOOZED', at(2026, 12, 5, 6))).toThrow();
+  });
+
+  it('desfazer uma dose tomada devolve o estoque e apaga o registro', () => {
+    const owner = profilesRepo.createOwner({ name: 'João' });
+    const med = medsRepo.create({ ...levotiroxina(owner.id), stockQuantity: 10 });
+    const dose = at(2026, 12, 5, 6);
+    logsRepo.record(med.id, dose, 'TAKEN', at(2026, 12, 5, 6));
+    expect(medsRepo.get(med.id)!.stockQuantity).toBe(9);
+
+    logsRepo.undo(med.id, dose);
+    expect(medsRepo.get(med.id)!.stockQuantity).toBe(10);
+    expect(logsRepo.between(at(2026, 12, 5), at(2026, 12, 6), med.id)).toHaveLength(0);
+
+    logsRepo.undo(med.id, dose); // sem registro: nada muda
+    logsRepo.record(med.id, dose, 'SKIPPED', at(2026, 12, 5, 6));
+    logsRepo.undo(med.id, dose);
+    expect(medsRepo.get(med.id)!.stockQuantity).toBe(10);
+  });
+
   it('medicamento inexistente não grava nada', () => {
     expect(() => logsRepo.record(999, at(2026, 12, 5), 'TAKEN', at(2026, 12, 5))).toThrow();
     expect(logsRepo.between(at(2026, 1, 1), at(2027, 1, 1))).toHaveLength(0);

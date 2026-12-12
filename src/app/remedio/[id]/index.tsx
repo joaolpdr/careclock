@@ -11,6 +11,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { formatDateBR, formatDayMonth, formatDose, formatSchedule, PRESCRIPTION_LABEL, unitLabel } from '@/lib/format';
 import { MedicationBadges } from '@/ui/medication-card';
 import { profileLabel } from '@/ui/profile-filter';
+import { Icon } from '@/ui/icon';
 import { AppText, Button, Card, Notice, Screen, SectionTitle } from '@/ui/primitives';
 
 function Kv({ k, v, last }: { k: string; v: string; last?: boolean }) {
@@ -121,7 +122,14 @@ export default function MedicationDetailScreen() {
         </>
       ) : null}
 
-      <Button title="Editar remédio" variant="ghost" style={{ marginTop: Spacing.three }} onPress={edit} />
+      <Button
+        title="Histórico de doses"
+        variant="secondary"
+        icon={<Icon name="history" size={18} />}
+        style={{ marginTop: Spacing.four }}
+        onPress={() => router.push(`/remedio/${med.id}/historico`)}
+      />
+      <Button title="Editar remédio" variant="ghost" style={{ marginTop: Spacing.two }} onPress={edit} />
     </Screen>
   );
 }

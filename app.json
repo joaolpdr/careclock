@@ -42,6 +42,12 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1F5E4B"
+        }
       ]
     ],
     "experiments": {
