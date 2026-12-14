@@ -2,14 +2,24 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 
+import { planAlerts } from '@/data/alert-plan';
 import { snoozeDose, takeDose } from '@/data/dose-actions';
-import { useActiveMedications, useDoseLogs, useNow, useProfiles } from '@/data/hooks';
+import { useActiveMedications, useDoseRecords, useNow, usePrescriptions, useProfiles } from '@/data/hooks';
+import { buildMedicationView, latestPrescriptionByMedication } from '@/data/medication-view';
 import { planReminders } from '@/data/reminder-plan';
 import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
 import { successBuzz } from '@/lib/haptics';
 
-import { useNotificationPermission } from './permission';
-import { configureNotifications, DoseAction, isDoseData, SNOOZE_FROM_NOTIFICATION_MINUTES, syncReminders } from './reminders';
+import { useExactAlarms, useNotificationPermission } from './permission';
+import {
+  configureNotifications,
+  DoseAction,
+  isAlertData,
+  isDoseData,
+  SNOOZE_FROM_NOTIFICATION_MINUTES,
+  syncAlerts,
+  syncReminders,
+} from './reminders';
 
 // Uma sincronização por vez: duas em paralelo agendariam a mesma dose duas vezes.
 let queue: Promise<void> = Promise.resolve();
@@ -21,15 +31,17 @@ const handledResponses = new Set<string>();
  */
 export function ReminderSync() {
   const permission = useNotificationPermission();
+  const exactAlarms = useExactAlarms();
   const meds = useActiveMedications();
   const profiles = useProfiles();
+  const prescriptions = usePrescriptions();
   const now = useNow(60_000);
   const dayKey = toLocalDate(now);
   const [from, to] = useMemo(() => {
     const today = parseLocalDate(dayKey);
     return [addDays(today, -1), addDays(today, 5)];
   }, [dayKey]);
-  const logs = useDoseLogs(from, to);
+  const logs = useDoseRecords(from, to);
 
   useEffect(() => {
     configureNotifications().catch((e) => console.warn('Notificações: configuração falhou', e));
@@ -43,8 +55,21 @@ export function ReminderSync() {
     queue = queue
       .then(() => syncReminders(plan, medsById, profilesById))
       .catch((e) => console.warn('Notificações: sincronização falhou', e));
-    // `dayKey` refaz a janela de 72 h uma vez por dia mesmo sem mudanças no banco.
-  }, [permission, meds, profiles, logs, dayKey]);
+    // `dayKey` refaz a janela de 72 h uma vez por dia mesmo sem mudanças no banco;
+    // `exactAlarms` reagenda tudo quando a pessoa libera (ou tira) o horário exato no Android.
+  }, [permission, exactAlarms, meds, profiles, logs, dayKey]);
+
+  useEffect(() => {
+    if (permission !== 'granted') return;
+    const now = new Date();
+    const medsById = new Map(meds.map((m) => [m.id, m]));
+    const profilesById = new Map(profiles.map((p) => [p.id, p]));
+    const latest = latestPrescriptionByMedication(prescriptions);
+    const plan = planAlerts(meds.map((m) => buildMedicationView(m, profilesById, latest, now)), now);
+    queue = queue
+      .then(() => syncAlerts(plan, medsById, profilesById))
+      .catch((e) => console.warn('Notificações: sincronização dos alertas falhou', e));
+  }, [permission, meds, profiles, prescriptions, dayKey]);
 
   const response = Notifications.useLastNotificationResponse();
   useEffect(() => {
@@ -52,9 +77,17 @@ export function ReminderSync() {
     const { request, date } = response.notification;
     const data = request.content.data;
     const key = `${request.identifier}|${response.actionIdentifier}|${date}`;
-    if (!isDoseData(data) || handledResponses.has(key)) return;
+    if (!(isDoseData(data) || isAlertData(data)) || handledResponses.has(key)) return;
     handledResponses.add(key);
     Notifications.clearLastNotificationResponseAsync().catch(() => {});
+
+    if (isAlertData(data)) {
+      router.push({
+        pathname: data.reason === 'stock' ? '/remedio/[id]/comprar' : '/remedio/[id]/nova-receita',
+        params: { id: String(data.medicationId) },
+      });
+      return;
+    }
 
     const scheduledAt = new Date(data.scheduledAt);
     const params = { med: String(data.medicationId), at: String(data.scheduledAt) };

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
+import { useDefaultLeadDays } from '@/data/alert-defaults';
 import { useActiveMedications } from '@/data/hooks';
 import { useMedicationDraft } from '@/data/medication-draft';
 import { draftSchedule, parseQuantity, saveDraft, validateDraft, type DraftErrors } from '@/data/save-medication';
@@ -31,6 +32,7 @@ const TYPES: PrescriptionType[] = ['ISENTO', 'SIMPLES', 'CONTROLE_ESPECIAL', 'AN
 export default function PrescriptionAndStockScreen() {
   const { draft, update } = useMedicationDraft();
   const activeMeds = useActiveMedications();
+  const { renewalLeadDays } = useDefaultLeadDays();
   const [errors, setErrors] = useState<DraftErrors>({});
   const [changingType, setChangingType] = useState(!draft.prescriptionFromCatalog);
   const [saving, setSaving] = useState(false);
@@ -38,7 +40,7 @@ export default function PrescriptionAndStockScreen() {
   const needsRx = requiresPrescription(draft.prescriptionType);
   const issued = parseDateBR(draft.rxIssuedOn);
   const validity = Number(draft.rxValidityDays);
-  const renewal = issued && validity > 0 && issued <= todayLocal() ? prescriptionRenewal({ issuedOn: issued, validityDays: validity }, todayLocal()) : null;
+  const renewal = issued && validity > 0 && issued <= todayLocal() ? prescriptionRenewal({ issuedOn: issued, validityDays: validity }, todayLocal(), renewalLeadDays) : null;
   const stock = parseQuantity(draft.stockQuantity);
 
   const setType = (prescriptionType: PrescriptionType) => {

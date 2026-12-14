@@ -1,80 +1,172 @@
-import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, lt, or } from 'drizzle-orm';
 
-import { doseLogs, medications, type DoseLogRow, type DoseStatus } from '../schema';
+import { doseKey, indexDoses, isSameDose } from '@/domain/dose-identity';
+import { dropUnsentDose, enqueue, newUid, syncStateOf } from '@/sync/outbox';
+import { doseOperation } from '@/sync/to-wire';
+
+import { doseOwner } from '../mappers';
+import {
+  doseLogs,
+  doseSnoozes,
+  medications,
+  profiles,
+  stockMovements,
+  type DoseLogRow,
+  type DoseStatus,
+  type MedicationRow,
+  type SyncPatientRow,
+} from '../schema';
+import { addStockMovement, type MovementRef } from '../stock';
 import type { AppDatabase } from '../types';
 
 export interface RecordDetails {
   /** Horário real da tomada ("tomei em outro horário"). Padrão: agora. */
   takenAt?: Date;
-  /** Obrigatório para SNOOZED. */
-  snoozedUntil?: Date;
   /** Motivo de ter pulado. */
   note?: string | null;
   recordedByProfileId?: number | null;
 }
 
 export function createDoseLogRepository(db: AppDatabase) {
+  const getMedication = (tx: AppDatabase, id: number) => tx.select().from(medications).where(eq(medications.id, id)).get();
+
+  const find = (tx: AppDatabase, med: MedicationRow, scheduledAt: Date): DoseLogRow | undefined => {
+    const owner = doseOwner(med);
+    const candidates = tx
+      .select()
+      .from(doseLogs)
+      .where(
+        and(
+          eq(doseLogs.medicationId, med.id),
+          or(eq(doseLogs.doseKey, doseKey(owner.schedule, scheduledAt, owner.timeZone)), eq(doseLogs.scheduledAt, scheduledAt)),
+        ),
+      )
+      .all();
+    return indexDoses(candidates)(owner, scheduledAt);
+  };
+
+  const syncOf = (tx: AppDatabase, med: MedicationRow): SyncPatientRow | undefined => {
+    const patient = tx.select({ uid: profiles.uid }).from(profiles).where(eq(profiles.id, med.profileId)).get();
+    return patient && syncStateOf(tx, patient.uid);
+  };
+
+  /**
+   * Apaga o registro e devolve a quantidade logo antes do desconto original: o par se anula,
+   * sem criar comprimido nem alterar uma contagem feita depois.
+   */
+  const removeLog = (tx: AppDatabase, med: MedicationRow, log: DoseLogRow, sync: SyncPatientRow | undefined) => {
+    let returned: MovementRef | undefined;
+    if (log.status === 'TAKEN') {
+      if (log.stockClock != null) returned = addStockMovement(tx, med.id, 'DOSE', log.amount, { clock: log.stockClock - 1 });
+      // Registro antigo. Se é sincronizado, o servidor não conhece o desconto e não devolve nada: aqui também não.
+      else if (!sync) addStockMovement(tx, med.id, 'DOSE', log.amount);
+    }
+    tx.delete(doseLogs).where(eq(doseLogs.id, log.id)).run();
+    if (sync && !dropUnsentDose(tx, sync.patientUid, log.uid)) {
+      enqueue(tx, sync.patientUid, { fn: 'undo_dose', args: { p_record: log.uid, p_movement_id: returned?.uid ?? newUid(tx) } });
+    }
+  };
+
+  const countedAfter = (tx: AppDatabase, medicationId: number, clock: number): boolean =>
+    tx
+      .select({ id: stockMovements.id })
+      .from(stockMovements)
+      .where(and(eq(stockMovements.medicationId, medicationId), eq(stockMovements.kind, 'COUNT'), gt(stockMovements.clock, clock)))
+      .limit(1)
+      .get() !== undefined;
+
+  const clearSnooze = (tx: AppDatabase, med: MedicationRow, scheduledAt: Date) => {
+    const owner = doseOwner(med);
+    for (const s of tx.select().from(doseSnoozes).where(eq(doseSnoozes.medicationId, med.id)).all()) {
+      if (!isSameDose(s, owner, scheduledAt)) continue;
+      tx.delete(doseSnoozes).where(and(eq(doseSnoozes.medicationId, med.id), eq(doseSnoozes.doseKey, s.doseKey))).run();
+    }
+  };
+
   return {
     /**
-     * Registra (ou corrige) o status de uma dose e ajusta o estoque de forma atômica:
+     * Registra uma dose e ajusta o estoque de forma atômica. Corrigir um registro é desfazer e registrar de novo:
      * - virar TAKEN desconta a dose do estoque;
-     * - deixar de ser TAKEN devolve a quantidade descontada.
+     * - deixar de ser TAKEN devolve a quantidade descontada;
+     * - continuar TAKEN mantém a quantidade e o momento do desconto.
      */
     record(medicationId: number, scheduledAt: Date, status: DoseStatus, now: Date, details: RecordDetails = {}): DoseLogRow {
-      const extra = {
-        takenAt: status === 'TAKEN' ? (details.takenAt ?? now) : null,
-        snoozedUntil: status === 'SNOOZED' ? (details.snoozedUntil ?? null) : null,
-        note: status === 'SKIPPED' ? (details.note ?? null) : null,
-        recordedByProfileId: details.recordedByProfileId ?? null,
-      };
-      if (status === 'SNOOZED' && !extra.snoozedUntil) throw new Error('Informe até quando adiar');
-      return db.transaction((tx) => {
-        const med = tx.select().from(medications).where(eq(medications.id, medicationId)).get();
+      return db.transaction((t) => {
+        const tx = t as unknown as AppDatabase;
+        const med = getMedication(tx, medicationId);
         if (!med) throw new Error('Medicamento não encontrado');
+        const sync = syncOf(tx, med);
 
-        const previous = tx
-          .select()
-          .from(doseLogs)
-          .where(and(eq(doseLogs.medicationId, medicationId), eq(doseLogs.scheduledAt, scheduledAt)))
-          .get();
+        const previous = find(tx, med, scheduledAt);
+        if (previous) removeLog(tx, med, previous, sync);
+        clearSnooze(tx, med, scheduledAt);
 
-        const wasTaken = previous?.status === 'TAKEN';
         const isTaken = status === 'TAKEN';
-        const amount = wasTaken ? previous.amount : med.doseAmount;
+        const stillTaken = isTaken && previous?.status === 'TAKEN' ? previous : undefined;
+        const amount = previous?.status === 'TAKEN' ? previous.amount : med.doseAmount;
+        // Dose antiga sem movimento próprio já saiu da contagem: corrigir não pode descontar outra vez.
+        const alreadyCounted = stillTaken && stillTaken.stockClock == null && sync;
+        const stock =
+          isTaken && !alreadyCounted
+            ? addStockMovement(tx, medicationId, 'DOSE', -amount, { clock: stillTaken?.stockClock ?? undefined })
+            : undefined;
 
-        if (isTaken !== wasTaken) {
-          const delta = isTaken ? -amount : amount;
-          tx.update(medications)
-            .set({ stockQuantity: sql`max(0, ${medications.stockQuantity} + ${delta})` })
-            .where(eq(medications.id, medicationId))
-            .run();
-        }
-
-        return tx
+        const owner = doseOwner(med);
+        const log = tx
           .insert(doseLogs)
-          .values({ medicationId, scheduledAt, status, recordedAt: now, amount, ...extra })
-          .onConflictDoUpdate({
-            target: [doseLogs.medicationId, doseLogs.scheduledAt],
-            set: { status, recordedAt: now, amount, ...extra },
+          .values({
+            medicationId,
+            scheduledAt,
+            doseKey: doseKey(owner.schedule, scheduledAt, owner.timeZone),
+            status,
+            recordedAt: now,
+            amount,
+            takenAt: isTaken ? (details.takenAt ?? now) : null,
+            note: status === 'SKIPPED' ? (details.note ?? null) : null,
+            recordedByProfileId: details.recordedByProfileId ?? null,
+            recordedByMember: sync?.memberUid ?? null,
+            stockUid: stock?.uid,
+            stockClock: stock?.clock,
           })
           .returning()
           .get();
+        if (sync) {
+          // Fora do modo offline o servidor descontaria "agora", por cima de uma contagem que já inclui esta dose.
+          const keepClock = stock && stillTaken && countedAfter(tx, medicationId, stock.clock);
+          enqueue(tx, sync.patientUid, doseOperation(log, med.uid, keepClock ? true : undefined));
+        }
+        return log;
+      });
+    },
+
+    /**
+     * Adia o lembrete só neste aparelho. Se a dose já foi registrada, não faz nada:
+     * um "lembrar em 10 min" atrasado não pode apagar o registro.
+     */
+    snooze(medicationId: number, scheduledAt: Date, until: Date): boolean {
+      return db.transaction((t) => {
+        const tx = t as unknown as AppDatabase;
+        const med = getMedication(tx, medicationId);
+        if (!med) throw new Error('Medicamento não encontrado');
+        if (find(tx, med, scheduledAt)) return false;
+        clearSnooze(tx, med, scheduledAt);
+        const owner = doseOwner(med);
+        tx.insert(doseSnoozes)
+          .values({ medicationId, scheduledAt, doseKey: doseKey(owner.schedule, scheduledAt, owner.timeZone), until })
+          .run();
+        return true;
       });
     },
 
     /** Desfaz o registro de uma dose. Se ela estava TAKEN, devolve a quantidade ao estoque (US-20). */
     undo(medicationId: number, scheduledAt: Date): void {
-      db.transaction((tx) => {
-        const where = and(eq(doseLogs.medicationId, medicationId), eq(doseLogs.scheduledAt, scheduledAt));
-        const previous = tx.select().from(doseLogs).where(where).get();
-        if (!previous) return;
-        if (previous.status === 'TAKEN') {
-          tx.update(medications)
-            .set({ stockQuantity: sql`${medications.stockQuantity} + ${previous.amount}` })
-            .where(eq(medications.id, medicationId))
-            .run();
-        }
-        tx.delete(doseLogs).where(where).run();
+      db.transaction((t) => {
+        const tx = t as unknown as AppDatabase;
+        const med = getMedication(tx, medicationId);
+        if (!med) return;
+        clearSnooze(tx, med, scheduledAt);
+        const previous = find(tx, med, scheduledAt);
+        if (previous) removeLog(tx, med, previous, syncOf(tx, med));
       });
     },
 

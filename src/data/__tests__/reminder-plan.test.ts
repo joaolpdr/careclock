@@ -1,5 +1,7 @@
-import type { DoseLogRow, MedicationRow } from '@/db/schema';
+import type { MedicationRow } from '@/db/schema';
+import { wallKey } from '@/domain/zone';
 
+import type { DoseRecord } from '../dose-records';
 import { planReminders, reminderId } from '../reminder-plan';
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
@@ -20,8 +22,8 @@ const med = (over: Partial<MedicationRow> = {}): MedicationRow =>
     ...over,
   }) as MedicationRow;
 
-const log = (over: Partial<DoseLogRow>): DoseLogRow =>
-  ({ id: 1, medicationId: 1, recordedAt: at(10, 8), amount: 1, takenAt: null, snoozedUntil: null, note: null, recordedByProfileId: null, ...over }) as DoseLogRow;
+const log = (over: Partial<DoseRecord>): DoseRecord =>
+  ({ medicationId: 1, doseKey: wallKey(over.scheduledAt!, null), recordedAt: at(10, 8), amount: 1, takenAt: null, snoozedUntil: null, note: null, recordedByProfileId: null, ...over }) as DoseRecord;
 
 describe('planReminders', () => {
   it('agenda as próximas doses na janela, em ordem', () => {

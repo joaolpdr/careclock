@@ -1,12 +1,8 @@
 import { parseLocalTime } from './dates';
 import type { LocalTime, Schedule } from './types';
+import { instantAt, wallTime, type TimeZone } from './zone';
 
 const HOUR_MS = 60 * 60 * 1000;
-
-function atTime(day: Date, time: LocalTime): Date {
-  const { hours, minutes } = parseLocalTime(time);
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
-}
 
 /**
  * Padrão inteligente do cadastro (auditoria, correção #1): a 1ª dose é a próxima que ainda vai acontecer.
@@ -14,18 +10,20 @@ function atTime(day: Date, time: LocalTime): Date {
  * - Intervalo: a partir do horário de referência de hoje, avança de X em X horas até chegar no futuro.
  * Assim o app não cria doses "atrasadas" que aconteceram antes do cadastro.
  */
-export function firstDoseAt(schedule: Schedule, now: Date, referenceTime?: LocalTime): Date {
+export function firstDoseAt(schedule: Schedule, now: Date, referenceTime?: LocalTime, timeZone?: TimeZone): Date {
+  const today = wallTime(now, timeZone);
+  const at = (dayOffset: number, time: LocalTime) => {
+    const { hours, minutes } = parseLocalTime(time);
+    return instantAt(today.year, today.month, today.day + dayOffset, hours * 60 + minutes, timeZone);
+  };
   if (schedule.kind === 'FIXED_TIMES') {
     if (!schedule.times.length) throw new Error('Informe ao menos um horário');
     const sorted = [...schedule.times].sort();
-    const today = sorted.map((t) => atTime(now, t)).find((d) => d >= now);
-    if (today) return today;
-    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    return atTime(tomorrow, sorted[0]);
+    return sorted.map((t) => at(0, t)).find((d) => d >= now) ?? at(1, sorted[0]);
   }
   if (!(schedule.intervalHours > 0)) throw new Error('Intervalo inválido');
   if (!referenceTime) throw new Error('Informe o horário da 1ª dose');
-  let candidate = atTime(now, referenceTime);
+  let candidate = at(0, referenceTime);
   const step = schedule.intervalHours * HOUR_MS;
   while (candidate < now) candidate = new Date(candidate.getTime() + step);
   return candidate;

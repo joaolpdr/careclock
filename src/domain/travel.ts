@@ -1,6 +1,7 @@
-import { addDays, parseLocalDate } from './dates';
+import { addDaysToLocalDate, parseLocalDate } from './dates';
 import { consumptionBetween, EPSILON } from './stock';
 import type { LocalDate, MedicationPlan } from './types';
+import { startOfLocalDate } from './zone';
 
 export const DEFAULT_TRAVEL_MARGIN_DAYS = 2;
 
@@ -41,14 +42,12 @@ export function planTravel(
   trip: TravelInput,
   now: Date,
 ): TravelItem[] {
-  const departure = parseLocalDate(trip.departureOn);
-  const returnDay = parseLocalDate(trip.returnOn);
-  if (returnDay < departure) throw new Error('Data de volta anterior à partida');
+  if (parseLocalDate(trip.returnOn) < parseLocalDate(trip.departureOn)) throw new Error('Data de volta anterior à partida');
   if (!(trip.marginDays >= 0)) throw new Error(`margem inválida: ${trip.marginDays}`);
 
-  const windowEnd = addDays(returnDay, 1 + trip.marginDays);
-
   return medications.flatMap((med): TravelItem[] => {
+    const departure = startOfLocalDate(trip.departureOn, med.plan.timeZone);
+    const windowEnd = startOfLocalDate(addDaysToLocalDate(trip.returnOn, 1 + trip.marginDays), med.plan.timeZone);
     const required = ceil(consumptionBetween(med.plan, departure, windowEnd));
     if (required === 0) return [];
 

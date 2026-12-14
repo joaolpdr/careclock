@@ -6,11 +6,12 @@ import { createMedicationRepository } from './repositories/medications';
 import { createPrescriptionRepository } from './repositories/prescriptions';
 import { createProfileRepository } from './repositories/profiles';
 import { createSettingsRepository } from './repositories/settings';
+import { createTripRepository } from './repositories/trips';
 import * as schema from './schema';
 
 const DATABASE_NAME = 'careclock.db';
 
-const expoDb = openDatabaseSync(DATABASE_NAME, { enableChangeListener: true });
+export const expoDb = openDatabaseSync(DATABASE_NAME, { enableChangeListener: true });
 expoDb.execSync('PRAGMA foreign_keys = ON;');
 
 export const db = drizzle(expoDb, { schema });
@@ -21,4 +22,5 @@ export const repositories = {
   prescriptions: createPrescriptionRepository(db),
   doseLogs: createDoseLogRepository(db),
   settings: createSettingsRepository(db),
+  trips: createTripRepository(db),
 };

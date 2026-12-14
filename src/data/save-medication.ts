@@ -1,5 +1,6 @@
 import { db } from '@/db/client';
 import { createMedicationRepository } from '@/db/repositories/medications';
+import { createProfileRepository } from '@/db/repositories/profiles';
 import { createPrescriptionRepository } from '@/db/repositories/prescriptions';
 import type { MedicationRow } from '@/db/schema';
 import { firstDoseAt } from '@/domain/first-dose';
@@ -7,6 +8,7 @@ import { requiresPrescription } from '@/domain/prescription';
 import type { Schedule } from '@/domain/types';
 import { parseDateBR, parseTimeInput, todayLocal } from '@/lib/format';
 
+import { readDefaultLeadDays } from './alert-defaults';
 import type { MedicationDraft } from './medication-draft';
 
 export interface DraftErrors {
@@ -47,7 +49,7 @@ export function saveDraft(draft: MedicationDraft, now: Date = new Date()): Medic
   if (!draft.profileId) throw new Error('Escolha para quem é o remédio');
   const schedule = draftSchedule(draft);
   const reference = parseTimeInput(draft.firstDoseTime) ?? undefined;
-  const startsAt = firstDoseAt(schedule, now, reference);
+  const startsAt = firstDoseAt(schedule, now, reference, createProfileRepository(db).get(draft.profileId)?.timeZone);
   const stock = draft.stockLater ? null : parseQuantity(draft.stockQuantity);
   const withRx = !draft.rxLater && requiresPrescription(draft.prescriptionType);
 
@@ -71,6 +73,7 @@ export function saveDraft(draft: MedicationDraft, now: Date = new Date()): Medic
       stockKnown: stock != null,
       unitsPerPackage: draft.packageSize,
       instructions: draft.instructions.trim() || null,
+      ...readDefaultLeadDays(tx as unknown as typeof db),
     });
     if (withRx) {
       rx.add({

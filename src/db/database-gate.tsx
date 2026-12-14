@@ -3,7 +3,11 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import migrations from '../../drizzle/migrations';
-import { db } from './client';
+import { db, expoDb } from './client';
+import { protectBeforeMigrating } from './safety-copy';
+
+// Antes do primeiro render: as migrations começam logo depois dele.
+protectBeforeMigrating(expoDb, migrations.journal.entries.length);
 
 /** Só renderiza o app depois que as migrations do banco local foram aplicadas. */
 export function DatabaseGate({ children }: { children: ReactNode }) {

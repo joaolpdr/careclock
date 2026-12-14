@@ -1,0 +1,1 @@
+ALTER TABLE `dose_logs` DROP COLUMN `snoozed_until`;

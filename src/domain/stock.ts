@@ -1,6 +1,7 @@
-import { addDays, daysBetween, toLocalDate } from './dates';
+import { addDaysToLocalDate, daysBetween } from './dates';
 import { generateDoseTimes, iterateDoseTimes } from './schedule';
 import type { LocalDate, MedicationPlan } from './types';
+import { localDateIn } from './zone';
 
 /** Tolerância para somas de frações (ex.: 0.1 + 0.2). */
 export const EPSILON = 1e-9;
@@ -58,15 +59,15 @@ export function stockForecast(
     };
   }
 
-  const today = toLocalDate(now);
-  const lowStockAlertOn = toLocalDate(addDays(runsOutAt, -leadDays));
+  const today = localDateIn(now, plan.timeZone);
+  const lowStockAlertOn = addDaysToLocalDate(localDateIn(runsOutAt, plan.timeZone), -leadDays);
   const status: StockStatus =
     coveredDoses === 0 ? 'EMPTY' : today >= lowStockAlertOn ? 'LOW' : 'OK';
 
   return {
     lastCoveredDoseAt,
     runsOutAt,
-    daysRemaining: daysBetween(today, toLocalDate(runsOutAt)),
+    daysRemaining: daysBetween(today, localDateIn(runsOutAt, plan.timeZone)),
     lowStockAlertOn,
     status,
   };

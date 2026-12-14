@@ -1,5 +1,6 @@
-import { addDays, parseLocalTime, startOfDay } from './dates';
+import { parseLocalTime } from './dates';
 import type { MedicationPlan, Schedule } from './types';
+import { addDaysInZone, instantAt, wallTime } from './zone';
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
@@ -31,7 +32,7 @@ export function treatmentEndsAt(plan: MedicationPlan): Date | null {
   if (!plan.durationDays || plan.durationDays <= 0) {
     throw new Error('Tratamento temporário exige duração em dias');
   }
-  return addDays(plan.startsAt, plan.durationDays);
+  return addDaysInZone(plan.startsAt, plan.durationDays, plan.timeZone);
 }
 
 /**
@@ -57,15 +58,14 @@ export function* iterateDoseTimes(plan: MedicationPlan, from: Date): Generator<D
   }
 
   const minutes = sortedMinutesOfDay(plan.schedule.times);
-  let day = startOfDay(new Date(lower));
-  while (true) {
+  const firstDay = wallTime(new Date(lower), plan.timeZone);
+  for (let offset = 0; ; offset++) {
     for (const m of minutes) {
-      const dose = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, m);
+      const dose = instantAt(firstDay.year, firstDay.month, firstDay.day + offset, m, plan.timeZone);
       if (dose.getTime() < lower) continue;
       if (!beforeEnd(dose)) return;
       yield dose;
     }
-    day = addDays(day, 1);
   }
 }
 

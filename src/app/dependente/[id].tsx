@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { ProfileColors, Spacing } from '@/constants/theme';
 import { useProfiles } from '@/data/hooks';
+import { removeProfile } from '@/data/remove-actions';
 import { db, repositories } from '@/db/client';
 import { doseLogs, medications } from '@/db/schema';
 import { formatDateBR, parseDateBR } from '@/lib/format';
@@ -58,7 +59,7 @@ export default function EditDependentScreen() {
         text: `Remover ${profile.name} e os dados`,
         style: 'destructive',
         onPress: () => {
-          repositories.profiles.remove(profile.id);
+          removeProfile(profile.id);
           router.back();
         },
       },

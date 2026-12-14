@@ -14,6 +14,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Label>Remédios</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="pills" md="medication" />
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="viagem">
+        <NativeTabs.Trigger.Label>Viagem</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="suitcase" md="luggage" />
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="familia">
         <NativeTabs.Trigger.Label>Família</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="person.2" md="group" />

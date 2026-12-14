@@ -9,6 +9,9 @@ export const SettingKeys = {
   healthDataConsentAt: 'health_data_consent_at',
   /** Minutos depois do horário para a dose aparecer como atrasada (RF-16). */
   lateToleranceMinutes: 'late_tolerance_minutes',
+  /** Antecedência padrão (dias) dos alertas nos remédios novos (RF-33). */
+  defaultRenewalLeadDays: 'default_renewal_lead_days',
+  defaultLowStockLeadDays: 'default_low_stock_lead_days',
 } as const;
 
 export type SettingKey = (typeof SettingKeys)[keyof typeof SettingKeys];

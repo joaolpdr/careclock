@@ -236,10 +236,10 @@ Formato: *Como [persona], quero [ação], para [benefício].* Prioridade: **M** 
 |---|---|---|---|---|
 | 1 | Fundação e regras de cálculo | Cálculos de dose, estoque, receita e viagem corretos e testados; dados locais persistidos | complete | docs/PLAN.md |
 | 2 | Telas fechadas | Todas as telas desenhadas e aprovadas, incluindo os itens da auditoria e as do cuidado compartilhado | in-progress | — |
-| 3 | Perfis e cadastro de remédios | Cuidador cadastra dependentes e remédios por busca, código de barras ou digitação | pending | — |
-| 4 | Lembretes e registro de doses | Cuidador recebe os lembretes e registra as doses com histórico | pending | — |
-| 5 | Alertas de receita e estoque | Cuidador é avisado antes da receita vencer e do remédio acabar | pending | — |
-| 6 | Modo viagem | Cuidador sabe quanto levar e o que comprar antes de viajar | pending | — |
+| 3 | Perfis e cadastro de remédios | Cuidador cadastra dependentes e remédios por busca, código de barras ou digitação | complete | docs/PLAN.md |
+| 4 | Lembretes e registro de doses | Cuidador recebe os lembretes e registra as doses com histórico | complete | docs/PLAN.md |
+| 5 | Alertas de receita e estoque | Cuidador é avisado antes da receita vencer e do remédio acabar | complete | docs/PLAN.md |
+| 6 | Modo viagem | Cuidador sabe quanto levar e o que comprar antes de viajar | complete | docs/PLAN.md |
 | 7 | Conta e cuidado compartilhado | Dois ou mais cuidadores veem e registram as doses do mesmo paciente, sem duplicar | pending | — |
 | 8 | Privacidade e piloto | Conformidade LGPD validada; piloto com 5–8 cuidadores medindo as metas | pending | — |
 

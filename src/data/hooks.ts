@@ -1,11 +1,13 @@
 import { and, asc, desc, eq, gte, lt } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { db } from '@/db/client';
 import { DEFAULT_LATE_TOLERANCE_MINUTES } from '@/domain/dose-state';
 import { SettingKeys } from '@/db/repositories/settings';
-import { appSettings, doseLogs, medications, prescriptions, profiles } from '@/db/schema';
+import { appSettings, doseLogs, doseSnoozes, medications, prescriptions, profiles, tripPacked, tripProfiles, trips } from '@/db/schema';
+
+import { mergeDoseRecords, type DoseRecord } from './dose-records';
 
 /** Titular primeiro, depois dependentes. Atualiza sozinho quando o banco muda. */
 export function useProfiles() {
@@ -49,17 +51,20 @@ export function useOnboardingState() {
   return { owner: owners[0], consentAt: consent[0]?.value, done: owners.length > 0 && consent.length > 0 };
 }
 
-/** Registros de dose com horário previsto em `[from, to)`. Passe datas estáveis (ex.: início do dia). */
-export function useDoseLogs(from: Date, to: Date, medicationId?: number) {
-  const window = and(gte(doseLogs.scheduledAt, from), lt(doseLogs.scheduledAt, to));
-  return useLiveQuery(
-    db
-      .select()
-      .from(doseLogs)
-      .where(medicationId ? and(window, eq(doseLogs.medicationId, medicationId)) : window)
-      .orderBy(asc(doseLogs.scheduledAt)),
-    [from.getTime(), to.getTime(), medicationId],
+/** Registros e adiamentos de dose com horário previsto em `[from, to)`. Passe datas estáveis (ex.: início do dia). */
+export function useDoseRecords(from: Date, to: Date, medicationId?: number): DoseRecord[] {
+  const deps = [from.getTime(), to.getTime(), medicationId];
+  const logWindow = and(gte(doseLogs.scheduledAt, from), lt(doseLogs.scheduledAt, to));
+  const logs = useLiveQuery(
+    db.select().from(doseLogs).where(medicationId ? and(logWindow, eq(doseLogs.medicationId, medicationId)) : logWindow),
+    deps,
   ).data;
+  const snoozeWindow = and(gte(doseSnoozes.scheduledAt, from), lt(doseSnoozes.scheduledAt, to));
+  const snoozes = useLiveQuery(
+    db.select().from(doseSnoozes).where(medicationId ? and(snoozeWindow, eq(doseSnoozes.medicationId, medicationId)) : snoozeWindow),
+    deps,
+  ).data;
+  return useMemo(() => mergeDoseRecords(logs, snoozes), [logs, snoozes]);
 }
 
 export function useLateTolerance(): number {
@@ -68,6 +73,21 @@ export function useLateTolerance(): number {
   ).data[0];
   const value = Number(row?.value);
   return Number.isFinite(value) && value > 0 ? value : DEFAULT_LATE_TOLERANCE_MINUTES;
+}
+
+/** Viagens pela data de partida, da mais próxima para a mais distante. */
+export function useTrips() {
+  return useLiveQuery(db.select().from(trips).orderBy(asc(trips.departureOn), asc(trips.id))).data;
+}
+
+/** Quem vai em cada viagem (todas as viagens). */
+export function useTripProfiles() {
+  return useLiveQuery(db.select().from(tripProfiles)).data;
+}
+
+/** Remédios já separados na mala (todas as viagens). */
+export function useTripPacked() {
+  return useLiveQuery(db.select().from(tripPacked)).data;
 }
 
 /** Relógio que avança a cada minuto, para "atrasada há…" e "próxima" mudarem sozinhos. */

@@ -4,14 +4,19 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radius, Spacing } from '@/constants/theme';
 import { takeDose } from '@/data/dose-actions';
-import { useActiveMedications, useDoseLogs, useLateTolerance, useNow, useOnboardingState, useProfiles } from '@/data/hooks';
+import { useActiveMedications, useDoseRecords, useLateTolerance, useNow, useOnboardingState, useProfiles } from '@/data/hooks';
 import { dosesForDay, periodOf, type DayPeriod, type TodayDose } from '@/data/medication-view';
+import { countBeyondToday } from '@/data/alerts';
+import { useAlerts } from '@/data/use-alerts';
 import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
 import { doseState, summarizeDay, type DoseState, type DoseStateInfo } from '@/domain/dose-state';
-import type { DoseLogRow } from '@/db/schema';
+import type { DoseRecord } from '@/data/dose-records';
+import { doseOwner } from '@/db/mappers';
+import { indexDoses } from '@/domain/dose-identity';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDose, formatDuration, formatLongDate, formatTime } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
+import { AlertEntry } from '@/ui/alert-entry';
 import { RemindersOffBanner } from '@/ui/reminders-off-banner';
 import { FridgeChart, Highlight } from '@/ui/fridge-chart';
 import { Icon, type IconName } from '@/ui/icon';
@@ -28,21 +33,22 @@ export default function TodayScreen() {
   const profiles = useProfiles();
   const meds = useActiveMedications();
   const tolerance = useLateTolerance();
+  const alertCount = countBeyondToday(useAlerts(now));
   const [filter, setFilter] = useState<ProfileFilterValue>('all');
 
   const [dayStart, dayEnd] = useMemo(() => {
     const start = parseLocalDate(dayKey);
     return [start, addDays(start, 1)];
   }, [dayKey]);
-  const logs = useDoseLogs(dayStart, dayEnd);
+  const logs = useDoseRecords(dayStart, dayEnd);
 
   const profilesById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
   const doses = useMemo(() => {
-    const logByKey = new Map(logs.map((l) => [`${l.medicationId}-${l.scheduledAt.getTime()}`, l]));
+    const findRecord = indexDoses(logs);
     return dosesForDay(meds, profilesById, dayStart)
       .filter((d) => filter === 'all' || d.med.profileId === filter)
       .map((d) => {
-        const log = logByKey.get(d.key);
+        const log = findRecord(doseOwner(d.med), d.at);
         return { ...d, log, info: doseState(d.at, log, now, tolerance) };
       });
   }, [meds, profilesById, dayStart, logs, filter, now, tolerance]);
@@ -123,7 +129,8 @@ export default function TodayScreen() {
   return (
     <Screen>
       {header}
-      <View style={{ marginBottom: Spacing.three }}>
+      <View style={{ marginBottom: Spacing.three, gap: Spacing.two }}>
+        <AlertEntry count={alertCount} />
         <RemindersOffBanner />
       </View>
       <ProfileFilter profiles={profiles} value={filter} onChange={setFilter} />
@@ -151,7 +158,7 @@ export default function TodayScreen() {
   );
 }
 
-type DoseItem = TodayDose & { log: DoseLogRow | undefined; info: DoseStateInfo };
+type DoseItem = TodayDose & { log: DoseRecord | undefined; info: DoseStateInfo };
 
 /** Tracinhos do dia, como riscos no quadro: verde = tomada, vermelho = atrasada. */
 function DayTicks({ states }: { states: DoseState[] }) {

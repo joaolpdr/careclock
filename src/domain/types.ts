@@ -37,6 +37,8 @@ export interface MedicationPlan {
   schedule: Schedule;
   /** Quantidade por tomada, na unidade do medicamento (ex.: 1 comprimido, 10 gotas, 0.5 comprimido). */
   doseAmount: number;
+  /** Fuso do paciente (IANA). Ausente = o do aparelho. */
+  timeZone?: string | null;
 }
 
 export interface Prescription {

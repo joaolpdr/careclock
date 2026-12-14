@@ -1,12 +1,13 @@
 import { Linking } from 'react-native';
 
-import { requestPermission, useNotificationPermission } from '@/notifications/permission';
+import { requestExactAlarms, requestPermission, useExactAlarms, useNotificationPermission } from '@/notifications/permission';
 
 import { Button, Notice } from './primitives';
 
-/** T25 — Aviso no topo de Hoje enquanto os lembretes estiverem desligados (US-15). */
+/** T25 — Aviso no topo de Hoje enquanto os lembretes estiverem desligados ou sujeitos a atraso (US-15). */
 export function RemindersOffBanner() {
   const status = useNotificationPermission();
+  const exactAlarms = useExactAlarms();
   if (status === 'denied') {
     return (
       <Notice
@@ -22,6 +23,17 @@ export function RemindersOffBanner() {
     return (
       <Notice icon="alarm" tone="warn" title="Quer ser avisado na hora da dose?" text="Ative os lembretes. Funcionam mesmo com o app fechado.">
         <Button title="Ativar lembretes" compact style={{ alignSelf: 'flex-start', marginTop: 8 }} onPress={() => requestPermission()} />
+      </Notice>
+    );
+  }
+  if (status === 'granted' && !exactAlarms) {
+    return (
+      <Notice
+        icon="alarm"
+        tone="warn"
+        title="Os lembretes podem atrasar"
+        text="O Android só toca na hora certa se você permitir alarmes para o CareClock.">
+        <Button title="Permitir alarmes" compact style={{ alignSelf: 'flex-start', marginTop: 8 }} onPress={() => requestExactAlarms()} />
       </Notice>
     );
   }

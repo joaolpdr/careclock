@@ -24,11 +24,7 @@ export function takeDose(medicationId: number, scheduledAt: Date, takenAt: Date 
 }
 
 export function snoozeDose(medicationId: number, scheduledAt: Date, minutes: number) {
-  const now = new Date();
-  repositories.doseLogs.record(medicationId, scheduledAt, 'SNOOZED', now, {
-    snoozedUntil: new Date(now.getTime() + minutes * 60_000),
-    recordedByProfileId: author(),
-  });
+  repositories.doseLogs.snooze(medicationId, scheduledAt, new Date(Date.now() + minutes * 60_000));
   resolved(medicationId, scheduledAt);
 }
 

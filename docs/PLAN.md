@@ -21,10 +21,10 @@
 | 1 | Fundação (Expo, SQLite/Drizzle, repositórios) | ✅ |
 | 2 | Motor de regras (TDD) | ✅ |
 | 3 | Cadastro de perfis (titular + dependentes) e medicamentos | ✅ (catálogo de amostra; leitor de código não testado em aparelho) |
-| 4 | Lembretes (notificações locais) e registro de doses | ⏳ |
-| 5 | Renovação de receita e estoque baixo (alertas) | ⏳ |
-| 6 | Modo viagem (UI) | ⏳ |
-| 7 | Conta, sync (Supabase) e LGPD | ⏳ |
+| 4 | Lembretes (notificações locais) e registro de doses | ✅ |
+| 5 | Renovação de receita e estoque baixo (alertas) | ✅ |
+| 6 | Modo viagem (UI) | ✅ |
+| 7 | Conta, sync (Supabase) e LGPD | ⏳ plano proposto em [FASE-7.md](FASE-7.md) |
 
 ## Estrutura
 ```

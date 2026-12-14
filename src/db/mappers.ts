@@ -1,9 +1,15 @@
+import type { DoseOwner } from '@/domain/dose-identity';
 import { dosesPerDay, treatmentEndsAt } from '@/domain/schedule';
 import type { MedicationPlan, Schedule } from '@/domain/types';
 
 import type { MedicationRow, NewMedicationRow } from './schema';
 
 type ScheduleColumns = Pick<MedicationRow, 'scheduleKind' | 'scheduleTimes' | 'intervalHours'>;
+
+/** Dados do remédio que identificam as doses dele. */
+export function doseOwner(med: Pick<MedicationRow, 'id' | 'scheduleKind'> & Partial<Pick<MedicationRow, 'timeZone'>>): DoseOwner {
+  return { medicationId: med.id, schedule: { kind: med.scheduleKind } as DoseOwner['schedule'], timeZone: med.timeZone };
+}
 
 export function scheduleFromRow(row: ScheduleColumns): Schedule {
   if (row.scheduleKind === 'FIXED_TIMES') {
@@ -22,6 +28,7 @@ export function scheduleToRow(schedule: Schedule): ScheduleColumns {
 
 export function toMedicationPlan(
   row: Pick<MedicationRow, 'startsAt' | 'durationDays' | 'treatmentType' | 'doseAmount'> &
+    Partial<Pick<MedicationRow, 'timeZone'>> &
     ScheduleColumns,
 ): MedicationPlan {
   return {
@@ -30,6 +37,7 @@ export function toMedicationPlan(
     treatmentType: row.treatmentType,
     schedule: scheduleFromRow(row),
     doseAmount: row.doseAmount,
+    timeZone: row.timeZone,
   };
 }
 

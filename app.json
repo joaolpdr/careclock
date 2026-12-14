@@ -21,7 +21,10 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ]
     },
     "web": {
       "output": "server",
@@ -45,7 +48,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "O CareClock usa a câmera só para ler o código de barras da caixa do remédio.",
+          "cameraPermission": "O CareClock usa a câmera para ler o código de barras da caixa e fotografar a receita.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
@@ -56,6 +59,14 @@
         {
           "icon": "./assets/images/notification-icon.png",
           "color": "#1F5E4B"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O CareClock usa suas fotos só para guardar a imagem da receita que você escolher.",
+          "cameraPermission": "O CareClock usa a câmera para ler o código de barras da caixa e fotografar a receita.",
+          "microphonePermission": false
         }
       ]
     ],

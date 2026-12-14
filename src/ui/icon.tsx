@@ -39,6 +39,14 @@ const ICONS = {
   afternoon: { ios: 'sun.haze.fill', android: 'wb_sunny' },
   night: { ios: 'moon.stars.fill', android: 'bedtime' },
   lock: { ios: 'lock.fill', android: 'lock' },
+  warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+  bell: { ios: 'bell.fill', android: 'notifications' },
+  camera: { ios: 'camera.fill', android: 'photo_camera' },
+  photo: { ios: 'photo', android: 'image' },
+  share: { ios: 'square.and.arrow.up', android: 'share' },
+  cart: { ios: 'cart.fill', android: 'shopping_cart' },
+  calendar: { ios: 'calendar', android: 'calendar_month' },
+  trash: { ios: 'trash', android: 'delete' },
   person: { ios: 'person.fill', android: 'person' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 

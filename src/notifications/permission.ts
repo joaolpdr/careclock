@@ -1,9 +1,9 @@
 import * as Notifications from 'expo-notifications';
 import { IosAuthorizationStatus } from 'expo-notifications';
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Linking } from 'react-native';
 
-import { configureNotifications } from './reminders';
+import { configureNotifications, exactAlarmsGranted } from './reminders';
 
 /**
  * Estado da permissão de notificações, compartilhado pelo app inteiro.
@@ -13,6 +13,8 @@ import { configureNotifications } from './reminders';
 export type PermissionStatus = 'unknown' | 'undetermined' | 'granted' | 'denied';
 
 let current: PermissionStatus = 'unknown';
+// Alarme com horário exato (Android 12+). Começa em true para não piscar o aviso antes da checagem.
+let exactAlarms = true;
 const listeners = new Set<() => void>();
 let watching = false;
 
@@ -25,6 +27,27 @@ function set(next: PermissionStatus) {
   if (next === current) return;
   current = next;
   listeners.forEach((l) => l());
+}
+
+function setExactAlarms(next: boolean) {
+  if (next === exactAlarms) return;
+  exactAlarms = next;
+  listeners.forEach((l) => l());
+}
+
+function refreshExactAlarms(): Promise<void> {
+  return exactAlarmsGranted().then(setExactAlarms, () => {});
+}
+
+/** Abre a tela do Android onde a pessoa libera o horário exato; confere de novo na volta. */
+export async function requestExactAlarms(): Promise<void> {
+  try {
+    const p = await Notifications.requestExactAlarmPermissionsAsync();
+    setExactAlarms(p.granted);
+  } catch {
+    // O app instalado não declara a permissão (ex.: Expo Go): sobra a tela geral de ajustes.
+    await Linking.openSettings();
+  }
 }
 
 export function refreshPermission(): Promise<PermissionStatus> {
@@ -49,9 +72,12 @@ function subscribe(listener: () => void) {
   if (!watching) {
     watching = true;
     refreshPermission();
+    refreshExactAlarms();
     // Volta dos ajustes do celular (ou do alerta do sistema): confere de novo.
     AppState.addEventListener('change', (state) => {
-      if (state === 'active') refreshPermission();
+      if (state !== 'active') return;
+      refreshPermission();
+      refreshExactAlarms();
     });
   }
   return () => {
@@ -61,4 +87,9 @@ function subscribe(listener: () => void) {
 
 export function useNotificationPermission(): PermissionStatus {
   return useSyncExternalStore(subscribe, () => current, () => current);
+}
+
+/** Se os lembretes podem tocar no horário exato. Sempre true no iOS. */
+export function useExactAlarms(): boolean {
+  return useSyncExternalStore(subscribe, () => exactAlarms, () => exactAlarms);
 }

@@ -5,6 +5,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useMedication, usePrescriptions } from '@/data/hooks';
+import { removeMedication } from '@/data/remove-actions';
 import { parseQuantity } from '@/data/save-medication';
 import { db } from '@/db/client';
 import { scheduleFromRow } from '@/db/mappers';
@@ -12,6 +13,7 @@ import { createMedicationRepository } from '@/db/repositories/medications';
 import { createPrescriptionRepository } from '@/db/repositories/prescriptions';
 import { doseLogs, type MedicationRow } from '@/db/schema';
 import { firstDoseAt } from '@/domain/first-dose';
+import { wallKey } from '@/domain/zone';
 import { DEFAULT_VALIDITY_DAYS, requiresPrescription } from '@/domain/prescription';
 import type { DosageUnit, PrescriptionType, Schedule, TreatmentType } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
@@ -117,7 +119,7 @@ export default function EditMedicationScreen() {
       f.scheduleKind === 'FIXED_TIMES' ? { kind: 'FIXED_TIMES', times: f.times } : { kind: 'INTERVAL', intervalHours: f.intervalHours };
     const before = scheduleFromRow(med);
     const scheduleChanged = JSON.stringify(before) !== JSON.stringify({ ...schedule, ...(schedule.kind === 'FIXED_TIMES' ? { times: [...schedule.times].sort() } : {}) });
-    const reference = med.startsAt.toTimeString().slice(0, 5);
+    const reference = wallKey(med.startsAt, med.timeZone).slice(11);
 
     try {
       db.transaction((tx) => {
@@ -127,7 +129,7 @@ export default function EditMedicationScreen() {
           doseAmount: f.doseAmount,
           schedule,
           // Mudou o horário: a 1ª dose passa a ser a próxima do novo esquema (sem criar doses passadas).
-          ...(scheduleChanged ? { startsAt: firstDoseAt(schedule, new Date(), reference) } : {}),
+          ...(scheduleChanged ? { startsAt: firstDoseAt(schedule, new Date(), reference, med.timeZone) } : {}),
           treatmentType: f.treatmentType,
           durationDays: f.treatmentType === 'TEMPORARY' ? f.durationDays : null,
           prescriptionType: f.prescriptionType,
@@ -171,7 +173,7 @@ export default function EditMedicationScreen() {
           text: 'Excluir definitivamente',
           style: 'destructive',
           onPress: () => {
-            createMedicationRepository(db).remove(med.id);
+            removeMedication(med.id);
             router.dismissTo('/remedios');
           },
         },

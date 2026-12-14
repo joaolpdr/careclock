@@ -70,6 +70,20 @@ function RootStack() {
             name="remedio/[id]/historico"
             options={{ title: "Histórico" }}
           />
+          <Stack.Screen name="alertas" options={{ title: "Atenção" }} />
+          <Stack.Screen
+            name="remedio/[id]/comprar"
+            options={{ title: "Comprei mais", presentation: "modal" }}
+          />
+          <Stack.Screen
+            name="remedio/[id]/nova-receita"
+            options={{ title: "Nova receita", presentation: "modal" }}
+          />
+          <Stack.Screen name="viagem/[id]" options={{ title: "" }} />
+          <Stack.Screen
+            name="viagem/nova"
+            options={{ title: "Nova viagem", presentation: "modal" }}
+          />
         </Stack.Protected>
       </Stack>
     </>

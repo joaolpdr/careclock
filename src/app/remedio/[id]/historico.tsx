@@ -3,11 +3,12 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radius, Spacing } from '@/constants/theme';
-import { useDoseLogs, useLateTolerance, useMedication, useNow, useProfiles } from '@/data/hooks';
+import { useDoseRecords, useLateTolerance, useMedication, useNow, useProfiles } from '@/data/hooks';
 import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
 import { doseState, type DoseState } from '@/domain/dose-state';
 import { generateDoseTimes } from '@/domain/schedule';
-import { toMedicationPlan } from '@/db/mappers';
+import { doseOwner, toMedicationPlan } from '@/db/mappers';
+import { indexDoses } from '@/domain/dose-identity';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayMonth, formatDose, formatTime } from '@/lib/format';
 import { Icon, type IconName } from '@/ui/icon';
@@ -43,15 +44,15 @@ export default function HistoryScreen() {
     const today = parseLocalDate(dayKey);
     return [addDays(today, -(Number(range) - 1)), addDays(today, 1)];
   }, [dayKey, range]);
-  const logs = useDoseLogs(from, to, medicationId);
+  const logs = useDoseRecords(from, to, medicationId);
 
   const days = useMemo(() => {
     if (!med) return [];
-    const logByTime = new Map(logs.map((l) => [l.scheduledAt.getTime(), l]));
+    const findRecord = indexDoses(logs);
     // Até agora, mais as doses de hoje que já foram registradas adiantado (tomada cedo ou pulada).
     const entries = generateDoseTimes(toMedicationPlan(med), from, to)
       .map((at) => {
-        const log = logByTime.get(at.getTime());
+        const log = findRecord(doseOwner(med), at);
         return { at, log, state: doseState(at, log, now, tolerance).state };
       })
       .filter((e) => e.at <= now || e.log)

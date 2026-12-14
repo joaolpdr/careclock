@@ -5,7 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Radius, Spacing } from '@/constants/theme';
 import { skipDose, snoozeDose, takeDose, undoDose } from '@/data/dose-actions';
-import { useDoseLogs, useLateTolerance, useMedication, useNow, useProfiles } from '@/data/hooks';
+import { useDoseRecords, useLateTolerance, useMedication, useNow, useProfiles } from '@/data/hooks';
+import { doseOwner } from '@/db/mappers';
+import { addDays } from '@/domain/dates';
+import { isSameDose } from '@/domain/dose-identity';
 import { doseState, isOpen, type DoseState } from '@/domain/dose-state';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDose, formatDuration, formatTime, parseTimeInput } from '@/lib/format';
@@ -28,11 +31,12 @@ export default function DoseSheet() {
   const params = useLocalSearchParams<{ med: string; at: string; modo?: string }>();
   const medicationId = Number(params.med);
   const scheduledAt = useMemo(() => new Date(Number(params.at)), [params.at]);
-  const windowEnd = useMemo(() => new Date(scheduledAt.getTime() + 1), [scheduledAt]);
+  const [from, to] = useMemo(() => [addDays(scheduledAt, -1), addDays(scheduledAt, 1)], [scheduledAt]);
 
   const med = useMedication(medicationId);
   const profiles = useProfiles();
-  const log = useDoseLogs(scheduledAt, windowEnd, medicationId)[0];
+  const records = useDoseRecords(from, to, medicationId);
+  const log = med ? records.find((r) => isSameDose(r, doseOwner(med), scheduledAt)) : undefined;
   const tolerance = useLateTolerance();
   const now = useNow();
 
