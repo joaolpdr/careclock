@@ -1,0 +1,123 @@
+# Servidor do CareClock: contrato
+
+Etapa 2 da [Fase 7](FASE-7.md). Este documento é o contrato entre o banco (`supabase/migrations`), os testes (`supabase/tests`)
+e o sincronizador do app (etapa 3). Se o código e este texto divergirem, um dos dois está errado.
+
+## Regras gerais
+
+1. **Nenhuma escrita direta.** O papel `authenticated` só tem `SELECT` nas tabelas. Toda mudança passa por uma função (RPC).
+2. **`anon` não acessa nada:** nem tabela, nem função, nem arquivo.
+3. Todas as tabelas de `public` têm RLS. A pessoa só vê linhas de pacientes em que é membro ativo.
+4. Paciente inexistente e paciente sem acesso dão **o mesmo erro** (`not_found`), para não revelar que ele existe.
+5. Ids (uuid) são gerados no aparelho. **Reenviar a mesma chamada não duplica nada** e devolve o mesmo resultado.
+6. O servidor define o autor e a versão. Esses campos nunca são aceitos do aparelho.
+7. O servidor confere os tamanhos e limites dos campos. Campo desconhecido em `p_data` é erro `invalid`.
+
+Erros são exceções com `message` igual ao código: `not_authenticated` (sem login), `not_found`, `forbidden` (é membro, mas o papel não permite),
+`invalid`, `limit`. Resultados de negócio esperados (dose já registrada, convite vencido) **não** são erros: voltam em `status`.
+
+## Papéis
+
+| Ação | Cuidador principal (`PRINCIPAL`) | Convidado (`CAREGIVER`) |
+|---|---|---|
+| Ver tudo do paciente | sim | sim |
+| Registrar dose, compra, receita e foto; resolver conflito | sim | sim |
+| Desfazer dose | qualquer uma | só a que ele registrou, e nunca depois de uma decisão `USE_SECOND` |
+| Mudar paciente, remédio, dose, horário; contar estoque; excluir remédio ou receita | sim | não |
+| Convidar, cancelar convite, remover cuidador, passar o papel, apagar paciente | sim | não |
+| Sair do cuidado | não (passa o papel antes) | sim |
+
+Há sempre exatamente um principal ativo por paciente.
+
+Conta apagada: o convidado sai do cuidado e o nome fica no histórico. A conta do principal não pode ser apagada antes de ele passar o papel
+ou apagar o paciente (`principal_must_transfer`).
+
+Limites (`limit`): 20 pacientes como principal, 20 membros e 500 remédios por paciente, 10 convites pendentes, 1.000 fotos por paciente.
+
+## Tabelas (`public`)
+
+Todas têm `patient_id` e `version bigint`, exceto `patients`, cujo `version` é o contador do paciente.
+
+- `patients`: `id, name, relationship, birth_date, color, time_zone, version, created_at, updated_at`
+- `members`: `id, patient_id, user_id, role, display_name, joined_at, removed_at, version`. Quem sai continua na tabela com `removed_at`, para o histórico manter o nome do autor.
+- `medications`: `id, patient_id, name, active_ingredient, catalog_id, strength, unit, treatment_type, prescription_type, starts_at, duration_days, schedule_kind, schedule_times (jsonb), interval_hours, dose_amount, units_per_package, low_stock_lead_days, renewal_lead_days, instructions, archived, ended_on, created_at, updated_at, updated_by, version`
+- `prescriptions`: `id, patient_id, medication_id, issued_on, validity_days, prescriber, photo_path, created_at, created_by, version`
+- `dose_records`: `id, patient_id, medication_id, dose_key, scheduled_at, status (TAKEN|SKIPPED), amount, taken_at, note, recorded_at, recorded_by, stock_applied, stock_clock, version`. Único por `(medication_id, dose_key)` e por `(medication_id, scheduled_at)`.
+- `dose_conflicts`: segundo registro da mesma dose, feito sem internet. `id, patient_id, medication_id, dose_record_id, status, amount, taken_at, note, recorded_at, recorded_by, deducts_stock, stock_applied, stock_clock, resolution (null|KEEP_FIRST|USE_SECOND|BOTH), replaced (o registro substituído em USE_SECOND), resolved_by, resolved_at, version`
+- `stock_movements`: `id, patient_id, medication_id, kind (COUNT|PURCHASE|DOSE), amount, clock, created_by, created_at, version`. Só cresce.
+- `tombstones`: `id, patient_id, kind (medication|prescription|dose_record|dose_conflict), deleted_at, deleted_by, version`. A linha original some de verdade; fica só o id.
+
+`updated_by`, `created_by`, `recorded_by`, `resolved_by` e `deleted_by` apontam para `members.id`, não para o usuário.
+
+Convites, tentativas e fotos a apagar ficam no esquema `private`, fora da API.
+
+## Funções (`POST /rest/v1/rpc/<nome>`)
+
+### Paciente e cuidadores
+
+- `create_patient(p_id uuid, p_display_name text, p_data jsonb) → {status:'ok', member_id}`. `p_data`: `name, relationship, birth_date, color, time_zone`. `time_zone` é obrigatório e precisa existir. Quem cria vira principal. Limite: 20 pacientes por pessoa (`limit`). Id já usado por paciente alheio ou já apagado: `not_found`.
+- `update_patient(p_patient uuid, p_data jsonb) → {status:'ok'}`. Principal. Altera só os campos enviados.
+- `delete_patient(p_patient uuid) → {status:'ok'}`. Principal. Apaga tudo, para todos.
+- `create_invite(p_patient uuid) → {status:'ok', invite_id, code, expires_at}`. Principal. Código de 8 caracteres no formato `XXXX-XXXX`, alfabeto `23456789ABCDEFGHJKMNPQRSTVWXYZ`, válido por 48 h, uso único. O código só aparece nesta resposta; o banco guarda um hash. Máximo de 10 convites pendentes (`limit`).
+- `list_invites(p_patient uuid) → [{invite_id, created_at, expires_at}]`. Principal. Só pendentes.
+- `revoke_invite(p_invite uuid) → {status:'ok'}`. Principal.
+- `preview_invite(p_code text) → {status:'ok', patient_name, invited_by}` ou `{status}` com `invalid_code` | `too_many_attempts`. Aceita minúsculas, espaços e falta do hífen.
+- `accept_invite(p_code text, p_display_name text) → {status:'ok', patient_id, member_id}`, `already_member`, `invalid_code` ou `too_many_attempts`. Código vencido, usado, cancelado ou inexistente: sempre `invalid_code`. Máximo de **10 códigos errados por hora** por usuário, somando `preview` e `accept`. Quem já foi removido pode voltar com um novo convite e recupera o mesmo `member_id`. `already_member` não gasta o convite.
+- `remove_member(p_patient uuid, p_member uuid) → {status:'ok'}`. Principal; não pode remover a si mesmo (`forbidden`). Efeito imediato.
+- `leave_patient(p_patient uuid) → {status:'ok'}`. Convidado. Principal recebe `forbidden`.
+- `transfer_principal(p_patient uuid, p_member uuid) → {status:'ok'}`. Principal passa o papel a um convidado ativo e vira convidado. Os convites pendentes são cancelados.
+
+### Remédios, receitas e estoque
+
+- `save_medication(p_patient uuid, p_id uuid, p_data jsonb) → {status:'ok'|'deleted'}`. Principal. Cria ou altera; ao criar, os campos obrigatórios precisam vir. `deleted`: já foi excluído, e não ressuscita. `p_data` aceita as colunas de conteúdo da tabela (de `name` a `ended_on`).
+- `delete_medication(p_id uuid) → {status:'ok'}`. Principal. Leva junto receitas, doses, conflitos e estoque.
+- `add_prescription(p_id uuid, p_medication uuid, p_issued_on date, p_validity_days int, p_prescriber text, p_photo_path text) → {status:'ok'|'deleted'}`. Qualquer membro. `p_photo_path` só pode ser nulo ou `<patient_id>/<p_id>.jpg`.
+- `delete_prescription(p_id uuid) → {status:'ok'}`. Principal.
+- `add_stock_movement(p_id uuid, p_medication uuid, p_kind text, p_amount numeric, p_clock bigint) → {status:'ok'|'deleted'}`. `PURCHASE` (> 0): qualquer membro. `COUNT` (≥ 0): principal. `DOSE` não é aceito aqui (`invalid`).
+
+`clock` é a hora do movimento em ms. No futuro, vira a hora do servidor, sempre depois do último movimento do remédio; em dose registrada com internet, uma hora mais de 5 min atrasada também, e ela entra sempre depois do último movimento do remédio.
+Um relógio atrasado o servidor não consegue perceber sozinho: **o app corrige a hora pela diferença com o servidor antes de enviar**.
+
+### Doses
+
+- `record_dose(p_id uuid, p_medication uuid, p_scheduled_at timestamptz, p_status text, p_amount numeric, p_taken_at timestamptz, p_note text, p_recorded_at timestamptz, p_movement_id uuid, p_clock bigint, p_offline boolean)`. Qualquer membro.
+  - O **servidor** calcula `dose_key`: horários fixos → horário local do paciente (`2026-12-12T20:00`); intervalo → UTC (`2026-12-12T23:00Z`).
+  - Mesmo `p_id` com outro `p_scheduled_at`: `invalid`.
+  - `p_movement_id` nulo = não mexe no estoque (histórico antigo). Só vale para `TAKEN`; o movimento é `DOSE` com `-p_amount`.
+  - `TAKEN` exige `p_taken_at`; `SKIPPED` ignora `p_taken_at` e `p_movement_id`. `p_scheduled_at` até 2 dias no futuro.
+  - `{status:'ok', record_id}`: aceita.
+  - `{status:'already_recorded', record_id, recorded_by, recorded_by_name, record_status, taken_at, recorded_at}`: outra já existe e `p_offline` é falso, ou os dois registros são `SKIPPED`. Nada é gravado.
+  - `{status:'conflict', conflict_id, record_id}`: outra já existe e `p_offline` é verdadeiro (a dose já foi dada de fato: sem internet, ou a pessoa confirmou "já dei" depois de um `already_recorded`). O segundo registro fica guardado em `dose_conflicts`, **sem** mexer no estoque, até alguém decidir.
+  - `{status:'deleted'}`: este registro ou o remédio já foi excluído.
+  - Com chamadas simultâneas, exatamente uma recebe `ok`.
+- `undo_dose(p_record uuid, p_movement_id uuid) → {status}`. Autor ou principal. `p_movement_id` é obrigatório (`invalid`) e identifica o pedido: repetir com o mesmo dá `ok` sem desfazer outra vez. `ok`: excluída; devolve ao estoque se tinha descontado, no momento do desconto original (uma contagem feita depois continua valendo). `conflict_open`: há conflito sem decisão. Se um conflito foi resolvido como `BOTH`, o segundo registro assume o lugar do desfeito (mesmo `record_id`) e só a quantidade do primeiro volta ao estoque.
+  `p_record` também pode ser o id de um conflito **sem decisão**, e só o autor dele pode: o segundo registro é retirado (tombstone `dose_conflict`), sem mexer no estoque.
+- `resolve_conflict(p_conflict uuid, p_resolution text) → {status:'ok'|'already_resolved', resolution}`. Qualquer membro.
+  - `KEEP_FIRST`: vale o primeiro; nada muda no estoque.
+  - `USE_SECOND`: os dados do segundo substituem os do primeiro; o desconto do primeiro é devolvido e o do segundo entra, cada um no seu momento.
+  - `BOTH`: a dose foi dada duas vezes; só se os dois forem `TAKEN` (`invalid`). O estoque desconta também a segunda, no momento dela.
+
+### Sincronização
+
+- `my_patients() → [{patient_id, member_id, role, version}]`: pacientes ativos da pessoa. Paciente que sumiu da lista deve ser apagado do aparelho.
+- `pull_changes(p_patient uuid, p_after bigint) → {patient, version, next, done, members, medications, prescriptions, dose_records, dose_conflicts, stock_movements, tombstones}`. Linhas com `p_after < version ≤ next`, no máximo 500 versões por vez; repetir com `p_after = next` até `done`. Exceção: `members` e `medications` vêm todos os de `version > p_after`, para uma dose nunca chegar antes do remédio dela.
+- `push(p_operations jsonb) → [resultado]`. Até 100 operações `{fn, args}` em ordem, numa só transação. Cada resultado é o da função ou `{error: código}`; um erro do contrato desfaz só aquela operação. `fn` fora da lista: `{error:'invalid'}`. `not_authenticated` derruba o lote inteiro. Reenviar o lote dá o mesmo estado final. Aceita: `create_patient`, `update_patient`, `delete_patient`, `leave_patient`, `save_medication`, `delete_medication`, `add_prescription`, `delete_prescription`, `add_stock_movement`, `record_dose`, `undo_dose`, `resolve_conflict`.
+- Cada linha alterada recebe uma versão nova e única do paciente. As versões só ficam visíveis em ordem: ler até a versão N garante ter visto tudo até N.
+- Aviso em tempo real: canal privado `patient:<patient_id>`, evento `changed`, conteúdo só `{"version": N}`. Uma transação gera um só aviso, com a versão final. Só membro ativo entra. Ninguém envia pelo app.
+
+### Fotos
+
+Pasta privada `prescriptions`: só JPEG, até 5 MB, caminho `<patient_id>/<prescription_id>.jpg`. Membro ativo lê e envia; ninguém substitui um arquivo existente.
+Membro ativo pode apagar uma foto que nenhuma receita usa. Foto de receita excluída não abre mais, mesmo antes da limpeza do arquivo (etapa 7).
+O app baixa a foto com o login da pessoa. **Links assinados são proibidos**: funcionariam sem login e depois da remoção. Também não há cópia, movimentação, S3 nem TUS.
+
+## Limites conhecidos
+
+- Contagem `planned`/`estimated` da API é recusada (`forbidden`): usa estatísticas do banco inteiro. Use `exact`.
+- Textos livres aceitam caracteres invisíveis. Horário da dose e do registro vêm do aparelho; autor e versão são do servidor.
+- **Horário alterado enquanto um celular estava sem internet:** 20:00 e 20:30 viram duas doses diferentes, sem conflito no servidor. O app avisa quando houver duas doses dadas muito próximas (etapa 5).
+- Duas doses no mesmo instante são a mesma, ainda que o fuso do paciente tenha mudado entre uma e outra. O app deve seguir a mesma regra ao receber dados.
+- Perdida a resposta de `accept_invite` ou `transfer_principal`, reenviar dá `invalid_code` ou `forbidden`. O app confere `my_patients` antes de mostrar erro.
+- Reutilizar em qualquer função um id que pertence a outro paciente dá `not_found` ou `invalid`, sem alterar nada.
+- Quem foi removido com o canal de tempo real aberto pode receber números de versão até reconectar. Não há dado de saúde neles.
+- O nome de exibição é livre. A tela deve distinguir cuidadores pelo `member_id`, não só pelo nome.

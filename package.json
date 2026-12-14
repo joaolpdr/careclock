@@ -9,10 +9,13 @@
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
+    "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.6",
     "expo-haptics": "~58.0.8",
     "expo-image": "~58.0.19",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.34",
@@ -43,6 +46,7 @@
     "jest": "~30.5.2",
     "jest-expo": "~58.0.16",
     "sql.js": "^1.17.0",
+    "supabase": "3.6.0",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -52,9 +56,11 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "jest",
+    "test:sync": "jest --config jest.e2e.config.js",
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --noEmit",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "server": "sh supabase/local.sh"
   },
   "private": true,
   "jest": {
