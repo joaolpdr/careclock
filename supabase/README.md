@@ -11,4 +11,7 @@ npm run server test    # roda os testes
 npm run server stop    # desliga tudo e libera a memória
 ```
 
+Mudou `config.jsonc` ou um modelo de e-mail (`templates/`)? Rode `sh supabase/local.sh stop` e `start`: o `reset` só recria o banco.
+Os e-mails de código (login) não saem do computador: aparecem no Mailpit, em http://127.0.0.1:54324.
+
 As chaves locais são lidas em tempo de execução. Nenhuma chave real deve entrar neste repositório.

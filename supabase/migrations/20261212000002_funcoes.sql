@@ -107,9 +107,36 @@ create function private.return_dose(p_id uuid, r public.dose_records, me public.
   language sql set search_path = '' as
 $$ select private.move_stock(p_id, r.medication_id, 'DOSE', r.amount, r.stock_clock - 1, me) where r.stock_applied $$;
 
+-- Conta -------------------------------------------------------------------------
+
+/*
+ * Guarda o aceite dos termos (docs/CONTA.md, item 1). Repetir a mesma versão não faz nada e mantém a data do
+ * primeiro aceite. Só pelo rpc direto: o aceite vem da tela, nunca da fila de envio.
+ */
+create function public.record_consent(p_version text) returns jsonb
+  language plpgsql security definer set search_path = '' as
+$$
+declare uid uuid := private.current_user_id();
+begin
+  if p_version is null or not private.valid_text(p_version, 40) then perform private.fail('invalid'); end if;
+  perform pg_advisory_xact_lock(hashtextextended('consent:' || uid, 0));
+  if exists (select 1 from private.consents where user_id = uid and version = p_version) then return jsonb_build_object('status', 'ok'); end if;
+  -- Versões distintas sem fim só serviriam para inchar a tabela.
+  if (select count(*) from private.consents where user_id = uid) >= 20 then perform private.fail('limit'); end if;
+  insert into private.consents (user_id, version) values (uid, p_version);
+  return jsonb_build_object('status', 'ok');
+exception when foreign_key_violation then
+  -- A conta foi apagada enquanto o pedido estava a caminho.
+  perform private.fail('not_authenticated');
+end $$;
+
 -- Paciente ----------------------------------------------------------------------
 
-create function public.create_patient(p_id uuid, p_display_name text, p_data jsonb) returns jsonb
+/*
+ * `p_is_self`: o paciente é a própria pessoa. No máximo um ativo por conta (o segundo dá `invalid`).
+ * Reenviar a criação devolve o mesmo resultado e não muda a marca.
+ */
+create function public.create_patient(p_id uuid, p_display_name text, p_data jsonb, p_is_self boolean default false) returns jsonb
   language plpgsql security definer set search_path = '' as
 $$
 declare
@@ -118,6 +145,7 @@ declare
   row public.patients;
   member uuid;
 begin
+  if not exists (select 1 from private.consents where user_id = uid) then perform private.fail('consent_required'); end if;
   perform private.check_keys(p_data, array['name', 'relationship', 'birth_date', 'color', 'time_zone']);
   perform pg_advisory_xact_lock(hashtextextended('create_patient:' || uid, 0));
 
@@ -130,8 +158,11 @@ begin
   perform private.check_time_zone(row.time_zone);
   insert into public.patients (id, name, relationship, birth_date, color, time_zone)
     values (p_id, row.name, row.relationship, row.birth_date, row.color, row.time_zone);
+  -- A trava acima (por conta) faz duas criações simultâneas com "eu" verem uma à outra.
+  if coalesce(p_is_self, false) and exists (select 1 from private.self_patients where user_id = uid) then perform private.fail('invalid'); end if;
   insert into public.members (patient_id, user_id, role, display_name, version)
     values (p_id, uid, 'PRINCIPAL', p_display_name, 0) returning id into member;
+  if coalesce(p_is_self, false) then insert into private.self_patients (user_id, member_id) values (uid, member); end if;
   return jsonb_build_object('status', 'ok', 'member_id', member);
 exception when data_exception or integrity_constraint_violation then
   perform private.fail('invalid');
@@ -599,14 +630,16 @@ end $$;
 
 -- Sincronização -----------------------------------------------------------------
 
+-- SECURITY DEFINER só para ler a marca de "eu" em private; o filtro pela pessoa está na consulta.
 create function public.my_patients() returns jsonb
-  language plpgsql stable security invoker set search_path = '' as
+  language plpgsql stable security definer set search_path = '' as
 $$
+declare uid uuid := private.current_user_id();
 begin
-  if (select auth.uid()) is null then raise exception 'not_authenticated'; end if;
-  return (select coalesce(jsonb_agg(jsonb_build_object('patient_id', p.id, 'member_id', m.id, 'role', m.role, 'version', p.version) order by p.created_at, p.id), '[]')
+  return (select coalesce(jsonb_agg(jsonb_build_object('patient_id', p.id, 'member_id', m.id, 'role', m.role, 'version', p.version,
+      'is_self', exists (select 1 from private.self_patients s where s.member_id = m.id and s.user_id = uid)) order by p.created_at, p.id), '[]')
   from public.patients p join public.members m on m.patient_id = p.id
-  where m.user_id = (select auth.uid()) and m.removed_at is null);
+  where m.user_id = uid and m.removed_at is null);
 end $$;
 
 -- STABLE: todas as consultas enxergam o mesmo instante do banco, então a página nunca mistura estados.
@@ -654,7 +687,7 @@ begin
     a := op -> 'args';
     begin
       result := case op ->> 'fn'
-        when 'create_patient' then public.create_patient((a ->> 'p_id')::uuid, a ->> 'p_display_name', a -> 'p_data')
+        when 'create_patient' then public.create_patient((a ->> 'p_id')::uuid, a ->> 'p_display_name', a -> 'p_data', coalesce((a ->> 'p_is_self')::boolean, false))
         when 'update_patient' then public.update_patient((a ->> 'p_patient')::uuid, a -> 'p_data')
         when 'delete_patient' then public.delete_patient((a ->> 'p_patient')::uuid)
         when 'leave_patient' then public.leave_patient((a ->> 'p_patient')::uuid)
@@ -685,7 +718,8 @@ end $$;
 
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
-  public.create_patient(uuid, text, jsonb), public.update_patient(uuid, jsonb), public.delete_patient(uuid),
+  public.record_consent(text),
+  public.create_patient(uuid, text, jsonb, boolean), public.update_patient(uuid, jsonb), public.delete_patient(uuid),
   public.create_invite(uuid), public.list_invites(uuid), public.revoke_invite(uuid), public.preview_invite(text), public.accept_invite(text, text),
   public.remove_member(uuid, uuid), public.leave_patient(uuid), public.transfer_principal(uuid, uuid),
   public.save_medication(uuid, uuid, jsonb), public.delete_medication(uuid),

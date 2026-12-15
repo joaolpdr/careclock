@@ -14,7 +14,7 @@ e o sincronizador do app (etapa 3). Se o código e este texto divergirem, um dos
 7. O servidor confere os tamanhos e limites dos campos. Campo desconhecido em `p_data` é erro `invalid`.
 
 Erros são exceções com `message` igual ao código: `not_authenticated` (sem login), `not_found`, `forbidden` (é membro, mas o papel não permite),
-`invalid`, `limit`. Resultados de negócio esperados (dose já registrada, convite vencido) **não** são erros: voltam em `status`.
+`invalid`, `limit`, `consent_required` (só em `create_patient`: a pessoa ainda não aceitou os termos). Resultados de negócio esperados (dose já registrada, convite vencido) **não** são erros: voltam em `status`.
 
 ## Papéis
 
@@ -32,7 +32,8 @@ Há sempre exatamente um principal ativo por paciente.
 Conta apagada: o convidado sai do cuidado e o nome fica no histórico. A conta do principal não pode ser apagada antes de ele passar o papel
 ou apagar o paciente (`principal_must_transfer`).
 
-Limites (`limit`): 20 pacientes como principal, 20 membros e 500 remédios por paciente, 10 convites pendentes, 1.000 fotos por paciente.
+Limites (`limit`): 20 pacientes como principal, 20 membros e 500 remédios por paciente, 10 convites pendentes, 1.000 fotos por paciente,
+20 versões de termos aceitas por conta.
 
 ## Tabelas (`public`)
 
@@ -49,13 +50,20 @@ Todas têm `patient_id` e `version bigint`, exceto `patients`, cujo `version` é
 
 `updated_by`, `created_by`, `recorded_by`, `resolved_by` e `deleted_by` apontam para `members.id`, não para o usuário.
 
-Convites, tentativas e fotos a apagar ficam no esquema `private`, fora da API.
+Convites, tentativas, fotos a apagar, aceites dos termos (`consents`) e a marca do paciente "eu" (`self_patients`) ficam no esquema `private`, fora da API.
 
 ## Funções (`POST /rest/v1/rpc/<nome>`)
 
+### Conta
+
+- `record_consent(p_version text) → {status:'ok'}`. Guarda o aceite dos termos ([CONTA.md](CONTA.md), item 1; versão atual `conta-2026-12`). Repetir a mesma versão não faz nada e mantém a data do primeiro aceite. Versão nula, vazia, só com espaços ou com mais de 40 caracteres: `invalid`. Mais de 20 versões diferentes por conta: `limit`. Só pelo rpc direto: em `push` dá `{error:'invalid'}`. Ninguém lê os aceites pela API, nem os próprios. Apagar a conta apaga os aceites.
+
 ### Paciente e cuidadores
 
-- `create_patient(p_id uuid, p_display_name text, p_data jsonb) → {status:'ok', member_id}`. `p_data`: `name, relationship, birth_date, color, time_zone`. `time_zone` é obrigatório e precisa existir. Quem cria vira principal. Limite: 20 pacientes por pessoa (`limit`). Id já usado por paciente alheio ou já apagado: `not_found`.
+- `create_patient(p_id uuid, p_display_name text, p_data jsonb, p_is_self boolean default false) → {status:'ok', member_id}`. `p_data`: `name, relationship, birth_date, color, time_zone`. `time_zone` é obrigatório e precisa existir. Quem cria vira principal. Sem nenhum aceite de termos (de qualquer versão): `consent_required`. Limite: 20 pacientes por pessoa (`limit`). Id já usado por paciente alheio ou já apagado: `not_found`.
+  - `p_is_self`: o paciente é a própria pessoa ("eu"). No máximo um "eu" por conta: o segundo dá `invalid`. Nulo vale falso. Reenviar a mesma criação devolve o mesmo resultado e não muda a marca.
+  - A marca é da conta, não do paciente: só aparece em `my_patients` de quem a criou, nunca em `pull_changes` nem na tabela `members`.
+  - Ela some, e libera um novo "eu", quando a pessoa deixa de ser principal ativa do paciente: paciente apagado, papel passado a outro (e depois saída ou remoção), conta apagada. Voltar a ser principal não devolve a marca.
 - `update_patient(p_patient uuid, p_data jsonb) → {status:'ok'}`. Principal. Altera só os campos enviados.
 - `delete_patient(p_patient uuid) → {status:'ok'}`. Principal. Apaga tudo, para todos.
 - `create_invite(p_patient uuid) → {status:'ok', invite_id, code, expires_at}`. Principal. Código de 8 caracteres no formato `XXXX-XXXX`, alfabeto `23456789ABCDEFGHJKMNPQRSTVWXYZ`, válido por 48 h, uso único. O código só aparece nesta resposta; o banco guarda um hash. Máximo de 10 convites pendentes (`limit`).
@@ -99,9 +107,9 @@ Um relógio atrasado o servidor não consegue perceber sozinho: **o app corrige 
 
 ### Sincronização
 
-- `my_patients() → [{patient_id, member_id, role, version}]`: pacientes ativos da pessoa. Paciente que sumiu da lista deve ser apagado do aparelho.
+- `my_patients() → [{patient_id, member_id, role, version, is_self}]`: pacientes ativos da pessoa. `is_self` só é verdadeiro no "eu" dela. Paciente que sumiu da lista deve ser apagado do aparelho.
 - `pull_changes(p_patient uuid, p_after bigint) → {patient, version, next, done, members, medications, prescriptions, dose_records, dose_conflicts, stock_movements, tombstones}`. Linhas com `p_after < version ≤ next`, no máximo 500 versões por vez; repetir com `p_after = next` até `done`. Exceção: `members` e `medications` vêm todos os de `version > p_after`, para uma dose nunca chegar antes do remédio dela.
-- `push(p_operations jsonb) → [resultado]`. Até 100 operações `{fn, args}` em ordem, numa só transação. Cada resultado é o da função ou `{error: código}`; um erro do contrato desfaz só aquela operação. `fn` fora da lista: `{error:'invalid'}`. `not_authenticated` derruba o lote inteiro. Reenviar o lote dá o mesmo estado final. Aceita: `create_patient`, `update_patient`, `delete_patient`, `leave_patient`, `save_medication`, `delete_medication`, `add_prescription`, `delete_prescription`, `add_stock_movement`, `record_dose`, `undo_dose`, `resolve_conflict`.
+- `push(p_operations jsonb) → [resultado]`. Até 100 operações `{fn, args}` em ordem, numa só transação. Cada resultado é o da função ou `{error: código}`; um erro do contrato desfaz só aquela operação. `fn` fora da lista: `{error:'invalid'}`. `not_authenticated` derruba o lote inteiro. Reenviar o lote dá o mesmo estado final. Aceita: `create_patient` (com `p_is_self`), `update_patient`, `delete_patient`, `leave_patient`, `save_medication`, `delete_medication`, `add_prescription`, `delete_prescription`, `add_stock_movement`, `record_dose`, `undo_dose`, `resolve_conflict`.
 - Cada linha alterada recebe uma versão nova e única do paciente. As versões só ficam visíveis em ordem: ler até a versão N garante ter visto tudo até N.
 - Aviso em tempo real: canal privado `patient:<patient_id>`, evento `changed`, conteúdo só `{"version": N}`. Uma transação gera um só aviso, com a versão final. Só membro ativo entra. Ninguém envia pelo app.
 
@@ -110,6 +118,17 @@ Um relógio atrasado o servidor não consegue perceber sozinho: **o app corrige 
 Pasta privada `prescriptions`: só JPEG, até 5 MB, caminho `<patient_id>/<prescription_id>.jpg`. Membro ativo lê e envia; ninguém substitui um arquivo existente.
 Membro ativo pode apagar uma foto que nenhuma receita usa. Foto de receita excluída não abre mais, mesmo antes da limpeza do arquivo (etapa 7).
 O app baixa a foto com o login da pessoa. **Links assinados são proibidos**: funcionariam sem login e depois da remoção. Também não há cópia, movimentação, S3 nem TUS.
+
+## Login
+
+Só por código de e-mail ([CONTA.md](CONTA.md)): `POST /auth/v1/otp {email}` cria a conta se ela não existe e manda o código;
+`POST /auth/v1/verify {email, token, type:'email'}` devolve a sessão. Configuração em `supabase/config.jsonc`:
+
+- Código de 6 dígitos, válido por 600 s, uso único. Cadastro aberto, sem senha e sem link de confirmação (o código já prova o e-mail).
+- Outro código para o mesmo e-mail só depois de 60 s (429). Verificações: 30 a cada 5 min por endereço IP (429).
+  Um código errado não invalida o código certo.
+- E-mails em português, em `supabase/templates/`: só o código, sem link e sem nenhum dado de saúde.
+- No servidor local, os e-mails caem no Mailpit (`http://127.0.0.1:54324`) e não saem do computador.
 
 ## Limites conhecidos
 
@@ -121,3 +140,6 @@ O app baixa a foto com o login da pessoa. **Links assinados são proibidos**: fu
 - Reutilizar em qualquer função um id que pertence a outro paciente dá `not_found` ou `invalid`, sem alterar nada.
 - Quem foi removido com o canal de tempo real aberto pode receber números de versão até reconectar. Não há dado de saúde neles.
 - O nome de exibição é livre. A tela deve distinguir cuidadores pelo `member_id`, não só pelo nome.
+- O limite de verificações de código é por endereço IP, não por e-mail: quem usa muitos endereços tenta mais vezes (30 a cada 5 min em cada um,
+  contra 1 milhão de códigos possíveis em 10 min). Na publicação (etapa 7), conferir se o plano do Supabase permite apertar isso e ligar captcha.
+- Mudança em `config.jsonc` ou nos modelos de e-mail só vale depois de reiniciar o servidor local (`stop` e `start`); `reset` não basta.

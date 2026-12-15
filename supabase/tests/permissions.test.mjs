@@ -8,7 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { API, PUBLISHABLE, deleteUser, doseArgs, exec, http, join, medicationData, newPatient, newUser, patientData, pullAll, sql, uuid } from './helpers.mjs';
 
 const TABLES = ['patients', 'members', 'medications', 'prescriptions', 'dose_records', 'dose_conflicts', 'stock_movements', 'tombstones'];
-const ERRORS = ['not_authenticated', 'not_found', 'forbidden', 'invalid', 'limit'];
+const ERRORS = ['not_authenticated', 'not_found', 'forbidden', 'invalid', 'limit', 'consent_required'];
 const BUCKET = 'prescriptions';
 const JPEG = { 'Content-Type': 'image/jpeg' };
 const DAY = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
@@ -490,7 +490,7 @@ const MATRIX = [
   },
 ];
 // Sem paciente como alvo: têm testes próprios.
-const SPECIAL = ['create_patient', 'preview_invite', 'accept_invite', 'my_patients', 'push'];
+const SPECIAL = ['record_consent', 'create_patient', 'preview_invite', 'accept_invite', 'my_patients', 'push'];
 
 async function runMatrix(entry, c, outsiders) {
   const args = await entry.args(c);

@@ -8,7 +8,10 @@ import { repositories } from '@/db/client';
 import { SettingKeys, type SettingKey } from '@/db/repositories/settings';
 import { requestExactAlarms, requestPermission, useExactAlarms, useNotificationPermission } from '@/notifications/permission';
 import { catalog } from '@/catalog';
+import { syncNow, useAccount, type AccountState } from '@/account';
+import { syncStatusText } from '@/ui/account-copy';
 import { AppText, ListGroup, ListRow, Screen, Segmented, Stepper } from '@/ui/primitives';
+import { Icon } from '@/ui/icon';
 
 const TOLERANCES = ['15', '30', '60'] as const;
 
@@ -18,7 +21,7 @@ function saveLeadDays(key: SettingKey, days: number) {
   repositories.settings.set(key, String(Math.min(MAX_LEAD_DAYS, Math.max(0, days))));
 }
 
-/** T18 (parcial) — Ajustes. Conta e exportação entram nos próximos marcos. */
+/** T18 (parcial) — Ajustes. Exportação entra num próximo marco. */
 export default function SettingsScreen() {
   const { owner, consentAt } = useOnboardingState();
   const consentDate = consentAt ? new Date(consentAt).toLocaleDateString('pt-BR') : '—';
@@ -26,6 +29,8 @@ export default function SettingsScreen() {
   const permission = useNotificationPermission();
   const exactAlarms = useExactAlarms();
   const { renewalLeadDays, lowStockLeadDays } = useDefaultLeadDays();
+  const account = useAccount();
+  const signedIn = account.status === 'signed_in';
   return (
     <Screen edges={['left', 'right', 'bottom']}>
       <AppText variant="eyebrow" color="textSecondary" style={{ marginTop: 20, marginBottom: Spacing.two }}>
@@ -34,6 +39,8 @@ export default function SettingsScreen() {
       <ListGroup>
         <ListRow title="Seu nome" value={owner?.name} onPress={() => owner && router.push(`/dependente/${owner.id}`)} last />
       </ListGroup>
+
+      <AccountSection account={account} />
 
       <AppText variant="eyebrow" color="textSecondary" style={{ marginTop: 20, marginBottom: Spacing.two }}>
         Lembretes
@@ -94,7 +101,15 @@ export default function SettingsScreen() {
       </AppText>
       <ListGroup>
         <ListRow title="Uso de dados de saúde" subtitle={`Autorizado em ${consentDate}`} />
-        <ListRow title="Onde ficam os dados" subtitle="Só neste celular, no banco local do app" last />
+        <ListRow
+          title="Onde ficam os dados"
+          subtitle={
+            signedIn
+              ? 'Neste celular e na sua conta, para cuidar junto e recuperar num celular novo'
+              : 'Só neste celular, no banco local do app'
+          }
+          last
+        />
       </ListGroup>
 
       {catalog.isSample ? (
@@ -110,5 +125,59 @@ export default function SettingsScreen() {
         CareClock 1.0 · não substitui orientação médica
       </AppText>
     </Screen>
+  );
+}
+
+/** Conta (docs/CONTA.md, "Telas"). Sem o servidor configurado, a seção não aparece. */
+function AccountSection({ account }: { account: AccountState }) {
+  if (account.status === 'unavailable') return null;
+  const title = (
+    <AppText variant="eyebrow" color="textSecondary" style={{ marginTop: 20, marginBottom: Spacing.two }}>
+      Conta
+    </AppText>
+  );
+  if (account.status !== 'signed_in') {
+    return (
+      <>
+        {title}
+        <ListGroup>
+          <ListRow
+            title={account.status === 'confirming' ? 'Terminar de entrar' : 'Entrar ou criar conta'}
+            subtitle="Para cuidar junto com outra pessoa e não perder os dados ao trocar de celular"
+            onPress={() => router.push('/conta')}
+            last
+          />
+        </ListGroup>
+      </>
+    );
+  }
+  const { sync, email } = account;
+  const status = syncStatusText(sync);
+  const expired = sync.state === 'signed_out';
+  return (
+    <>
+      {title}
+      <ListGroup>
+        <ListRow title="E-mail da conta" subtitle={email} />
+        <ListRow
+          title={expired ? 'Entre de novo' : 'Situação'}
+          subtitle={status.text}
+          leading={<Icon name={expired ? 'warning' : sync.pending > 0 || sync.state !== 'idle' ? 'clock' : 'check'} size={18} color={status.tone} />}
+          onPress={expired ? () => router.push({ pathname: '/conta', params: { email } }) : undefined}
+        />
+        {expired ? null : (
+          <ListRow
+            title={sync.state === 'syncing' ? 'Enviando…' : 'Enviar agora'}
+            onPress={sync.state === 'syncing' ? undefined : () => syncNow()}
+          />
+        )}
+        <ListRow title="Sair da conta" danger onPress={() => router.push('/sair')} last />
+      </ListGroup>
+      {expired ? (
+        <AppText variant="small" color="textSecondary" style={{ marginTop: Spacing.two }}>
+          Por segurança, a conta pediu para você entrar de novo. Nada foi apagado: o que você mudou espera aqui até lá.
+        </AppText>
+      ) : null}
+    </>
   );
 }

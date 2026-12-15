@@ -255,11 +255,15 @@ describe('quem recebe o quê', () => {
     await settle([ana1, ana2]);
     expectConverged([ana1, ana2], owner.uid);
     expect(ana1.patient(owner.uid).isOwner).toBe(true);
+    // O titular é o paciente "eu" da conta: no outro celular ele também nasce titular (docs/CONTA.md, item 2).
+    expect(ana2.patient(owner.uid).isOwner).toBe(true);
 
     const uids = () => [medications, prescriptions, doseLogs, stockMovements].flatMap((t) => ana1.db.select().from(t).all());
     const before = uids().map((r) => r.uid);
-    ana2.removePatient(owner.uid);
+    // O app não deixa excluir o titular; o paciente some do servidor por fora (ex.: apagar a conta, etapa 7).
+    await accounts.ana.rpc('delete_patient', { p_patient: owner.uid });
     await settle([ana2, ana1]);
+    expect(ana2.profiles.getOwner()?.uid).not.toBe(owner.uid);
     const kept = ana1.profiles.getOwner()!;
     expect(kept.name).toBe('Ana');
     expect(kept.uid).not.toBe(owner.uid);

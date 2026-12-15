@@ -247,6 +247,26 @@ create table private.retired_patients (
   deleted_at timestamptz not null default now()
 );
 
+-- Aceite dos termos (docs/CONTA.md, item 1). Uma linha por versão aceita; repetir não muda a data.
+create table private.consents (
+  user_id uuid not null references auth.users on delete cascade,
+  version text not null check (private.valid_text(version, 40)),
+  accepted_at timestamptz not null default now(),
+  primary key (user_id, version)
+);
+
+/*
+ * O paciente que é a própria pessoa ("eu"). Fica fora de public de propósito: é da conta, não do paciente,
+ * e os outros cuidadores não podem ver. A chave em user_id garante no máximo um por conta.
+ * A marca some quando a pessoa deixa de ser principal ativa dele (ver forget_self).
+ */
+create table private.self_patients (
+  user_id uuid primary key references auth.users on delete cascade,
+  member_id uuid not null unique references public.members on delete cascade
+);
+
+alter table private.consents enable row level security;
+alter table private.self_patients enable row level security;
 alter table private.retired_patients enable row level security;
 alter table private.invites enable row level security;
 alter table private.invite_attempts enable row level security;
@@ -297,6 +317,19 @@ begin
 end $$;
 create trigger before_account_deletion before delete on auth.users
   for each row execute function private.before_account_deletion();
+
+-- Quem sai, é removido, passa o papel ou apaga a conta deixa de ter o paciente como "eu".
+-- Voltar a ser principal depois não devolve a marca: senão a conta poderia ficar com dois "eu".
+create function private.forget_self() returns trigger
+  language plpgsql security definer set search_path = '' as
+$$
+begin
+  delete from private.self_patients where member_id = new.id;
+  return null;
+end $$;
+create trigger forget_self after update on public.members
+  for each row when (new.removed_at is not null or new.role <> 'PRINCIPAL' or new.user_id is null)
+  execute function private.forget_self();
 
 create function private.queue_photo() returns trigger
   language plpgsql security definer set search_path = '' as

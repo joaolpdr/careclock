@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 
+import { AccountRunner } from "@/account";
 import { Colors } from "@/constants/theme";
 import { useOnboardingState } from "@/data/hooks";
 import { DatabaseGate } from "@/db/database-gate";
@@ -21,6 +22,7 @@ function RootStack() {
 
   return (
     <>
+      <AccountRunner />
       {done ? <ReminderSync /> : null}
       <Stack
         screenOptions={{
@@ -31,6 +33,11 @@ function RootStack() {
         <Stack.Protected guard={!done}>
           <Stack.Screen name="boas-vindas" options={{ headerShown: false }} />
         </Stack.Protected>
+        {/* Fora dos guards: a conta abre nas boas-vindas ("Já tenho conta") e em Ajustes. */}
+        <Stack.Screen
+          name="conta"
+          options={{ title: "Sua conta", presentation: "modal" }}
+        />
         <Stack.Protected guard={done}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
@@ -58,6 +65,16 @@ function RootStack() {
           <Stack.Screen name="ajustes" options={{ title: "Ajustes" }} />
           <Stack.Screen
             name="dose"
+            options={{
+              headerShown: false,
+              presentation: "formSheet",
+              sheetAllowedDetents: "fitToContents",
+              sheetGrabberVisible: true,
+              sheetCornerRadius: 28,
+            }}
+          />
+          <Stack.Screen
+            name="sair"
             options={{
               headerShown: false,
               presentation: "formSheet",

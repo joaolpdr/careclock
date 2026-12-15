@@ -31,15 +31,27 @@ export function confirmedPatients(db: AppDatabase): string[] {
 export function reconcilePatients(db: AppDatabase, confirmedBefore: string[], remote: RemotePatientSummary[]): void {
   db.transaction((t) => {
     const tx = t as unknown as AppDatabase;
-    for (const { patient_id: patientUid, member_id: memberUid, role } of remote) {
+    for (const { patient_id: patientUid, member_id: memberUid, role, is_self } of remote) {
+      const isSelf = is_self === true;
       tx.insert(syncPatients)
-        .values({ patientUid, memberUid, role })
-        .onConflictDoUpdate({ target: syncPatients.patientUid, set: { memberUid, role } })
+        .values({ patientUid, memberUid, role, isSelf })
+        .onConflictDoUpdate({ target: syncPatients.patientUid, set: { memberUid, role, isSelf } })
         .run();
+      if (isSelf) becomeOwner(tx, patientUid);
     }
     const listed = new Set(remote.map((p) => p.patient_id));
     for (const uid of confirmedBefore) if (!listed.has(uid)) loseAccess(tx, uid);
   });
+}
+
+/**
+ * O paciente "eu" da conta vira o titular deste celular. Nunca cria um segundo titular: se já há outro,
+ * o perfil continua dependente (o plano de login evita esse caso; ver docs/CONTA.md, item 3).
+ */
+export function becomeOwner(tx: AppDatabase, patientUid: string): void {
+  const owner = tx.select({ uid: profiles.uid }).from(profiles).where(eq(profiles.isOwner, true)).get();
+  if (owner) return;
+  tx.update(profiles).set({ isOwner: true }).where(eq(profiles.uid, patientUid)).run();
 }
 
 function loseAccess(tx: AppDatabase, patientUid: string): void {

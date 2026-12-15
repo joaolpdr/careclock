@@ -83,7 +83,7 @@ describe('primeira carga', () => {
 
     const patient = people.get(patientId)!;
     expect([patient.timeZone, meds.get(med.id)!.timeZone]).toEqual([ZONE, ZONE]);
-    expect(syncStateOf(db, patient.uid)).toEqual({ patientUid: patient.uid, memberUid: null, role: 'PRINCIPAL', cursor: 0 });
+    expect(syncStateOf(db, patient.uid)).toEqual({ patientUid: patient.uid, memberUid: null, role: 'PRINCIPAL', cursor: 0, isSelf: false });
     const sent = queue();
     expect(sent.map((o) => o.fn)).toEqual([
       'create_patient', 'save_medication', 'add_prescription', 'add_stock_movement', 'add_stock_movement', 'record_dose', 'record_dose',
@@ -92,11 +92,20 @@ describe('primeira carga', () => {
       p_id: patient.uid,
       p_display_name: 'João',
       p_data: { name: 'João', relationship: null, birth_date: null, color: null, time_zone: ZONE },
+      p_is_self: true, // o titular é o paciente "eu" da conta
     });
     expect(sent[2].args).toMatchObject({ p_photo_path: `${patient.uid}/${rx.uid}.jpg` });
     expect(sent[5].args).toMatchObject({ p_id: taken.uid, p_movement_id: taken.stockUid, p_clock: taken.stockClock, p_offline: true });
     expect(sent[6].args).toMatchObject({ p_id: skipped.uid, p_movement_id: null, p_offline: true });
     expect(serverStock(med.uid)).toEqual({ quantity: 39, known: true });
+  });
+
+  it('dependente vai sem p_is_self', () => {
+    const son = people.createDependent({ name: 'Pedro' });
+    startSync(db, son.id, 'João', ZONE);
+    const [create] = queue();
+    expect(create.fn).toBe('create_patient');
+    expect(create.args).not.toHaveProperty('p_is_self');
   });
 
   it('repetir não faz nada e o fuso já fixado é mantido', () => {

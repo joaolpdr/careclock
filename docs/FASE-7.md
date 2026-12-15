@@ -1,6 +1,6 @@
 # Fase 7: conta, cuidado compartilhado e privacidade
 
-> Status: **aprovado em 12/12/2026**, com as seis recomendações. Etapas 1 e 2 concluídas em 12/12/2026 e etapa 3 em 14/12/2026; próxima: etapa 4.
+> Status: **aprovado em 12/12/2026**, com as seis recomendações. Etapas 1 e 2 concluídas em 12/12/2026, etapa 3 em 14/12/2026 e etapa 4 em 15/12/2026; próxima: etapa 5.
 > Cobre US-32 a US-41 e RF-04, RF-27 a RF-31, RF-34 do [PRD](../.claude/prds/careclock.prd.md). Telas 31 e 37 a 43 do mockup.
 
 ## O que muda para quem usa
@@ -84,6 +84,19 @@ Regras em [SINCRONIZADOR.md](SINCRONIZADOR.md), código em `src/sync`. Ainda nã
   bloquear na tela o que a convidada não pode fazer; mostrar o autor por `recorded_by_member`.
 - **Limite conhecido:** com o relógio de um celular errado, ações feitas em dois aparelhos com cerca de 1 s de diferença podem trocar de ordem no estoque.
 
+### Como ficou a etapa 4
+
+Regras em [CONTA.md](CONTA.md), código em `src/account`. Decidido: viagens ficam só no celular, sair apaga os dados do celular, só código por e-mail.
+
+- **Provas:** no simulador, com o servidor local, entrar enviou tudo; sair esvaziou o banco do celular; entrar de novo pelas boas-vindas trouxe
+  titular, dependente, remédio e histórico. Celulares simulados cobrem os planos de entrada, inclusive um celular com dados próprios entrando na conta.
+- **Login:** `@supabase/supabase-js` só para entrar, renovar a sessão e o aviso em tempo real; os dados de saúde seguem pelo transporte da etapa 3.
+  Sessão no chaveiro do aparelho, fora do backup.
+- **Para a etapa 5:** o "eu" excluído no servidor volta a ser local e não sobe de novo sozinho; dois celulares com dados diferentes entrando na mesma
+  conta ao mesmo tempo: o segundo titular vira local, com evento `rejected` (mostrar na tela).
+- **Para a etapa 6:** login com Apple; módulo que tira banco e fotos do backup do iCloud; conferir o código chegando pelo preenchimento automático.
+- **Para a etapa 7:** o limite de tentativas do código é por endereço IP; na publicação, apertar e avaliar captcha.
+
 ## Etapas
 
 As etapas 1 a 5 rodam num servidor de testes **neste Mac**, com dados fictícios: sem conta paga e sem dado real na internet.
@@ -93,7 +106,7 @@ As etapas 1 a 5 rodam num servidor de testes **neste Mac**, com dados fictícios
 | 1 ✅ | **Preparar o banco do celular** (tabela acima) | Dados atuais migram sem perda; testes passam com paciente e aparelho em fusos diferentes | Médio |
 | 2 ✅ | **Servidor:** tabelas, permissões, registro de dose, convites | Testes provam que Carla não lê nem altera nada além da Maria, nem por chamada direta | Grande |
 | 3 ✅ | **Sincronizador:** fila, envio, recebimento, primeira carga | Dois celulares simulados chegam ao mesmo resultado em qualquer ordem, com quedas e reenvios | Grande |
-| 4 | **Conta e consentimento** (tela 38) | Entrar, sair e recuperar os dados num celular novo | Médio |
+| 4 ✅ | **Conta e consentimento** (tela 38) | Entrar, sair e recuperar os dados num celular novo | Médio |
 | 5 | **Cuidadores e conflitos** (telas 31 e 39 a 43) | Convidar, aceitar, remover e resolver conflito entre dois simuladores | Grande |
 | 6 | **Avisos entre celulares** | Dose dada em um cancela o lembrete no outro, medido em aparelhos reais | Médio |
 | 7 | **Privacidade** (tela 37): exportar, apagar conta, política | Nada resta no servidor após a exclusão, incluindo fotos | Médio |

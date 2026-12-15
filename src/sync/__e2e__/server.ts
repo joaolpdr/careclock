@@ -52,7 +52,7 @@ export async function createAccount(name: string): Promise<Account> {
   const login = await request('POST', '/auth/v1/token?grant_type=password', '', PUBLISHABLE, { email, password });
   if (!login.ok) throw new Error(`login: ${login.status} ${JSON.stringify(login.data)}`);
   const token = login.data!.access_token as string;
-  return {
+  const account: Account = {
     id: created.data!.id as string,
     name,
     token,
@@ -62,6 +62,9 @@ export async function createAccount(name: string): Promise<Account> {
       return res.data as T;
     },
   };
+  // Sem o aceite dos termos o servidor recusa criar paciente (docs/CONTA.md, item 1).
+  await account.rpc('record_consent', { p_version: 'conta-2026-12' });
+  return account;
 }
 
 /** Deixa as contas sem nenhum paciente. Só toca no que é destas contas de teste. */
@@ -95,4 +98,33 @@ export function readServer(patientUid: string): Tables | null {
       .join(', ')} from public.patients p where p.id = '${patientUid}'`,
   );
   return row ?? null;
+}
+
+export const MAILPIT = 'http://127.0.0.1:54324';
+
+/** Último código de 6 dígitos mandado para `email`, lido no Mailpit (o "e-mail" do servidor local). */
+export async function codeFromMailpit(email: string, timeoutMs = 15_000): Promise<string> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const search = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages = [] } = (await search.json()) as { messages?: { ID: string }[] };
+    if (messages.length) {
+      const message = (await (await fetch(`${MAILPIT}/api/v1/message/${messages[0].ID}`)).json()) as { Text?: string; HTML?: string };
+      const code = /\b(\d{6})\b/.exec(`${message.Text ?? ''} ${message.HTML ?? ''}`)?.[1];
+      if (code) return code;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error('O código não chegou ao Mailpit');
+}
+
+/**
+ * Código de login gerado pelo administrador, sem e-mail. Serve para entrar de novo na mesma conta
+ * sem esperar os 60 s entre envios; o app confere o código pelo mesmo caminho (verifyOtp).
+ */
+export async function adminCode(email: string): Promise<string> {
+  const res = await request('POST', '/auth/v1/admin/generate_link', server.secret, server.secret, { type: 'magiclink', email });
+  const code = res.data?.email_otp ?? (res.data?.properties as Record<string, unknown> | undefined)?.email_otp;
+  if (!res.ok || typeof code !== 'string') throw new Error(`gerar código: ${res.status}`);
+  return code;
 }

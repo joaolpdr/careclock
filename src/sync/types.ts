@@ -35,7 +35,11 @@ export interface MedicationData {
 
 /** Uma operação da fila: o nome da função do servidor e os argumentos dela. */
 export type Operation =
-  | { fn: 'create_patient'; args: { p_id: string; p_display_name: string; p_data: PatientData } }
+  | {
+      fn: 'create_patient';
+      /** `p_is_self` só vai (e só como verdadeiro) no perfil titular: cada conta tem um paciente "eu". */
+      args: { p_id: string; p_display_name: string; p_data: PatientData; p_is_self?: true };
+    }
   | { fn: 'update_patient'; args: { p_patient: string; p_data: Partial<PatientData> } }
   | { fn: 'delete_patient'; args: { p_patient: string } }
   | { fn: 'leave_patient'; args: { p_patient: string } }
@@ -81,6 +85,8 @@ export interface RemotePatientSummary {
   member_id: string;
   role: Role;
   version: number;
+  /** O paciente é a própria pessoa da conta. Ausente em servidores antigos = falso. */
+  is_self?: boolean;
 }
 
 interface RemoteRow {

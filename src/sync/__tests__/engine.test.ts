@@ -65,7 +65,7 @@ describe('ciclo', () => {
     expect(await engine.sync()).toEqual({ status: 'ok' });
     expect(net.log).toEqual(['myPatients', 'pull 0', 'pull 5', 'myPatients', 'pull 5']);
     expect(db.select().from(doseLogs).all()).toHaveLength(1);
-    expect(db.select().from(syncPatients).get()).toEqual({ patientUid: PATIENT, memberUid: ME, role: 'CAREGIVER', cursor: 10 });
+    expect(db.select().from(syncPatients).get()).toEqual({ patientUid: PATIENT, memberUid: ME, role: 'CAREGIVER', cursor: 10, isSelf: false });
   });
 
   it('mudança local durante a espera descarta a página, é enviada e só então recebe', async () => {
@@ -382,6 +382,35 @@ describe('acesso', () => {
     expect(await engine.sync()).toEqual({ status: 'ok' });
     expect(db.select().from(profiles).all()).toHaveLength(2);
     expect(events(db)).toEqual([]);
+  });
+
+  it('paciente "eu" baixado num celular novo nasce titular', async () => {
+    const db = await createTestDatabase();
+    const net = new FakeTransport();
+    const engine = createSyncEngine({ db, transport: net, photos: new FakePhotos() });
+    net.patients = [summary({ is_self: true }), summary({ patient_id: 'outro', member_id: 'm2' })];
+    net.onPull = (id) => (id === PATIENT ? page() : page({ patient: { ...page().patient, id: 'outro', name: 'Pedro' } }));
+    expect(await engine.sync()).toEqual({ status: 'ok' });
+    const rows = db.select({ uid: profiles.uid, isOwner: profiles.isOwner }).from(profiles).all();
+    expect(rows).toEqual([
+      { uid: PATIENT, isOwner: true },
+      { uid: 'outro', isOwner: false },
+    ]);
+    expect(db.select().from(syncPatients).where(eq(syncPatients.patientUid, PATIENT)).get()?.isSelf).toBe(true);
+  });
+
+  it('"eu" já presente vira titular, mas nunca um segundo titular', async () => {
+    const { db, net, engine } = await setup();
+    net.patients = [summary({ is_self: true })];
+    await engine.sync();
+    expect(db.select().from(profiles).get()?.isOwner).toBe(true);
+
+    const other = await setup({ isOwner: false });
+    other.db.insert(profiles).values({ name: 'Ana', isOwner: true }).run();
+    other.net.patients = [summary({ is_self: true })];
+    await other.engine.sync();
+    const owners = other.db.select().from(profiles).where(eq(profiles.isOwner, true)).all();
+    expect(owners.map((p) => p.name)).toEqual(['Ana']);
   });
 
   it('atualiza o papel', async () => {

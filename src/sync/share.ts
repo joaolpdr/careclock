@@ -26,7 +26,12 @@ export function startSync(db: AppDatabase, profileId: number, displayName: strin
 
     enqueueAll(tx, profile.uid, [{
       fn: 'create_patient',
-      args: { p_id: profile.uid, p_display_name: text(displayName)?.trim() ?? '', p_data: patientData({ ...profile, timeZone }) },
+      args: {
+        p_id: profile.uid,
+        p_display_name: text(displayName)?.trim() ?? '',
+        p_data: patientData({ ...profile, timeZone }),
+        ...(profile.isOwner ? { p_is_self: true as const } : {}),
+      },
     }]);
     const meds = tx.select().from(medications).where(eq(medications.profileId, profileId)).orderBy(asc(medications.id)).all();
     enqueueAll(tx, profile.uid, [

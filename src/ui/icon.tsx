@@ -48,6 +48,11 @@ const ICONS = {
   calendar: { ios: 'calendar', android: 'calendar_month' },
   trash: { ios: 'trash', android: 'delete' },
   person: { ios: 'person.fill', android: 'person' },
+  people: { ios: 'person.2.fill', android: 'group' },
+  phone: { ios: 'iphone', android: 'smartphone' },
+  mail: { ios: 'envelope.fill', android: 'mail' },
+  upload: { ios: 'arrow.up.circle.fill', android: 'upload' },
+  download: { ios: 'arrow.down.circle.fill', android: 'download' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 
 export type IconName = keyof typeof ICONS;

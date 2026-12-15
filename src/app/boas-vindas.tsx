@@ -1,12 +1,14 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useAccount } from '@/account';
 import { ProfileColors, Spacing } from '@/constants/theme';
 import { db, repositories } from '@/db/client';
 import { SettingKeys } from '@/db/repositories/settings';
 import { FridgeChart } from '@/ui/fridge-chart';
 import { Icon, type IconName } from '@/ui/icon';
-import { AppText, Button, Checkbox, Field, Screen, TextField } from '@/ui/primitives';
+import { AppText, Button, Checkbox, Field, LinkButton, Notice, Screen, TextField } from '@/ui/primitives';
 
 const BENEFITS: { icon: IconName; text: string }[] = [
   { icon: 'alarm', text: 'Avisa na hora da dose, sua e de quem você cuida.' },
@@ -26,6 +28,21 @@ export default function WelcomeScreen() {
   const [name, setName] = useState('');
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [accountHint, setAccountHint] = useState<string | null>(null);
+  const account = useAccount();
+  const signedIn = account.status === 'signed_in' ? account : null;
+  const downloading = signedIn?.sync.state === 'syncing';
+
+  /** "Já tenho conta": vale o mesmo consentimento; o onboarding termina sozinho quando o titular chega da conta. */
+  const openAccount = () => {
+    if (!consent) return setAccountHint('Marque a autorização acima para entrar na sua conta.');
+    try {
+      repositories.settings.set(SettingKeys.healthDataConsentAt, new Date().toISOString());
+      router.push('/conta');
+    } catch {
+      setAccountHint('Não foi possível continuar. Tente de novo.');
+    }
+  };
 
   const start = () => {
     try {
@@ -89,13 +106,40 @@ export default function WelcomeScreen() {
       </Field>
 
       <View style={{ marginTop: Spacing.three }}>
-        <Checkbox checked={consent} onToggle={() => setConsent((c) => !c)}>
+        <Checkbox
+          checked={consent}
+          onToggle={() => {
+            setConsent((c) => !c);
+            setAccountHint(null);
+          }}>
           <AppText variant="small">
             Autorizo o CareClock a guardar <AppText variant="smallStrong">dados de saúde</AppText> (remédios, doses e
             receitas) meus e de quem eu cadastrar, só para lembretes e avisos. Os dados ficam neste celular.
           </AppText>
         </Checkbox>
       </View>
+
+      {signedIn ? (
+        <Notice
+          icon={downloading ? 'download' : 'person'}
+          tone="brand"
+          title={downloading ? 'Trazendo os dados da conta…' : `Você entrou como ${signedIn.email}`}
+          text={
+            downloading
+              ? 'Pode levar alguns segundos. O app abre sozinho quando terminar.'
+              : 'A conta ainda não tem o seu cadastro. Diga como podemos te chamar e toque em Começar.'
+          }
+        />
+      ) : account.status !== 'unavailable' ? (
+        <View style={styles.account}>
+          <LinkButton title="Já tenho conta" onPress={openAccount} />
+          {accountHint ? (
+            <AppText variant="small" color="textSecondary" accessibilityLiveRegion="polite" style={styles.center}>
+              {accountHint}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -105,4 +149,5 @@ const styles = StyleSheet.create({
   chart: { marginTop: Spacing.five, marginHorizontal: Spacing.three },
   hero: { paddingTop: Spacing.five, gap: Spacing.one },
   benefit: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  account: { alignItems: 'center', marginTop: Spacing.three },
 });

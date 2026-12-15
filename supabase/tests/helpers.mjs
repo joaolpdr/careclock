@@ -11,6 +11,8 @@ const server = localServer();
 export const API = server.API_URL;
 export const PUBLISHABLE = server.PUBLISHABLE_KEY ?? server.ANON_KEY;
 const SECRET = server.SECRET_KEY ?? server.SERVICE_ROLE_KEY;
+/** Caixa de e-mails do servidor local (Mailpit): nada sai daqui para a internet. */
+export const MAILPIT = server.MAILPIT_URL ?? server.INBUCKET_URL;
 if (!['127.0.0.1', 'localhost'].includes(new URL(API).hostname)) throw new Error('Estes testes só rodam no servidor local');
 
 /** Roda SQL como dono do banco, sem RLS. Só para preparar ou conferir. Devolve linhas como objetos. */
@@ -58,12 +60,15 @@ async function admin(method, path, body) {
   return res.status === 204 ? null : res.json();
 }
 
+/** Versão atual dos termos (docs/CONTA.md, item 1). */
+export const CONSENT_VERSION = 'conta-2026-12';
+
 /**
- * Cria uma pessoa fictícia já com login. Métodos:
+ * Cria uma pessoa fictícia já com login e, salvo `{ consent: false }`, com os termos aceitos. Métodos:
  * - rpc(nome, args): devolve o resultado; lança Error com message = código do erro (ex.: 'not_found')
  * - http(método, caminho, opções): chamada crua com o login dela
  */
-export async function newUser(name = 'pessoa') {
+export async function newUser(name = 'pessoa', { consent = true } = {}) {
   const email = `${name.toLowerCase()}-${randomUUID()}@example.test`;
   const password = randomUUID();
   const { id } = await admin('POST', '/users', { email, password, email_confirm: true });
@@ -71,9 +76,10 @@ export async function newUser(name = 'pessoa') {
   if (!login.ok) throw new Error(`login: ${JSON.stringify(login.data)}`);
   const token = login.data.access_token;
   const call = (method, path, options = {}) => http(method, path, { token, ...options });
-  return {
+  const user = {
     id,
     name,
+    email,
     token,
     http: call,
     async rpc(fn, args = {}) {
@@ -82,6 +88,8 @@ export async function newUser(name = 'pessoa') {
       return res.data;
     },
   };
+  if (consent) await user.rpc('record_consent', { p_version: CONSENT_VERSION });
+  return user;
 }
 
 /** Apaga a pessoa de verdade (como faria a exclusão de conta). */

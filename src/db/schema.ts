@@ -250,7 +250,24 @@ export const syncPatients = sqliteTable('sync_patients', {
   role: text('role').$type<Role>().notNull(),
   /** Última versão recebida. Zero = receber tudo de novo. */
   cursor: integer('cursor').notNull().default(0),
+  /** O servidor diz que este é o paciente "eu" da conta (`my_patients.is_self`): o perfil vira o titular. */
+  isSelf: integer('is_self', { mode: 'boolean' }).notNull().default(false),
 });
+
+/**
+ * A conta deste celular: no máximo uma linha. Fica enquanto houver dados dela aqui, mesmo com a sessão vencida,
+ * para saber se quem entra de novo é a mesma pessoa. Sair apaga a linha junto com o resto.
+ */
+export const account = sqliteTable('account', {
+  /** `auth.users.id` no servidor. */
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  /** Versão do aceite já registrada no servidor por este celular. Nula = não se sabe. */
+  consentVersion: text('consent_version'),
+  createdAt: createdAt(),
+});
+
+export type AccountRow = typeof account.$inferSelect;
 
 /** Fila de envio: gravada na mesma transação da mudança que ela descreve. */
 export const outbox = sqliteTable(

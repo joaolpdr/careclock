@@ -68,7 +68,8 @@
           "cameraPermission": "O CareClock usa a câmera para ler o código de barras da caixa e fotografar a receita.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

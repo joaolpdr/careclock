@@ -17,6 +17,7 @@ import {
 import { refreshStock } from '@/db/stock';
 import type { AppDatabase } from '@/db/types';
 
+import { becomeOwner } from './patients';
 import type { ChangesPage, RemoteDose, RemoteTombstone } from './types';
 
 /**
@@ -155,6 +156,9 @@ function saveProfile(tx: AppDatabase, { patient }: ChangesPage): number {
     createdAt: date(patient.created_at),
   };
   upsert(tx, profiles, [row]);
+  if (tx.select({ isSelf: syncPatients.isSelf }).from(syncPatients).where(eq(syncPatients.patientUid, patient.id)).get()?.isSelf) {
+    becomeOwner(tx, patient.id);
+  }
   const { id } = tx.select({ id: profiles.id }).from(profiles).where(eq(profiles.uid, patient.id)).get()!;
   tx.update(medications)
     .set({ timeZone: patient.time_zone })
