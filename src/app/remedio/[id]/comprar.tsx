@@ -9,7 +9,7 @@ import { repositories } from '@/db/client';
 import type { MedicationRow } from '@/db/schema';
 import { formatAmount, unitLabel } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
-import { AppText, Button, Card, Chip, ChipGroup, EmptyState, Field, Screen, Segmented, Stepper, TextField } from '@/ui/primitives';
+import { AppText, Button, Card, Chip, ChipGroup, EmptyState, Field, Highlight, Screen, ScreenTitle, Segmented, Stepper, TextField } from '@/ui/primitives';
 
 const PACKAGE_SHORTCUTS = [1, 2, 3];
 const MAX_PACKAGES = 99;
@@ -63,13 +63,16 @@ function BuyStockForm({ med }: { med: MedicationRow }) {
 
   return (
     <Screen edges={['left', 'right', 'bottom']} footer={<Button title="Salvar" onPress={save} />}>
-      <AppText variant="title" accessibilityRole="header">
-        Atualizar estoque
-      </AppText>
-      <AppText color="textSecondary" style={{ marginBottom: Spacing.three }}>
-        {[med.name, med.strength].filter(Boolean).join(' ')} ·{' '}
-        {med.stockKnown ? `você tem ${formatAmount(med.stockQuantity)} ${unitLabel(med.unit, med.stockQuantity)}` : 'estoque ainda não informado'}
-      </AppText>
+      <ScreenTitle
+        eyebrow={[med.name, med.strength].filter(Boolean).join(' ')}
+        title="Comprei mais"
+        subtitle={
+          med.stockKnown
+            ? `Você tem ${formatAmount(med.stockQuantity)} ${unitLabel(med.unit, med.stockQuantity)} em casa.`
+            : 'O estoque ainda não foi informado.'
+        }
+      />
+      <View style={{ height: Spacing.two }} />
 
       {med.unitsPerPackage ? (
         <Segmented
@@ -119,13 +122,20 @@ function BuyStockForm({ med }: { med: MedicationRow }) {
       )}
 
       {preview ? (
-        <Card style={{ marginTop: Spacing.four }}>
+        <Card style={{ marginTop: Spacing.four, gap: Spacing.one }}>
           <AppText variant="smallStrong" color="textSecondary">
             Novo estoque
           </AppText>
-          <AppText variant="heading" accessibilityLiveRegion="polite">
-            {preview.sum}
-          </AppText>
+          <View accessible accessibilityLabel={`Novo estoque: ${preview.sum}`} accessibilityLiveRegion="polite" style={{ gap: 2 }}>
+            <AppText variant="small" color="textSecondary">
+              {formatAmount(preview.total - quantity)} + {formatAmount(quantity)} =
+            </AppText>
+            <Highlight>
+              <AppText variant="heading">
+                {formatAmount(preview.total)} {unitLabel(med.unit, preview.total)}
+              </AppText>
+            </Highlight>
+          </View>
           <AppText color="textSecondary">{preview.lasts}</AppText>
         </Card>
       ) : null}

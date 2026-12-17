@@ -8,11 +8,11 @@ import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
 import { doseState, type DoseState } from '@/domain/dose-state';
 import { generateDoseTimes } from '@/domain/schedule';
 import { doseOwner, toMedicationPlan } from '@/db/mappers';
-import { indexDoses } from '@/domain/dose-identity';
+import { historyEntries } from '@/domain/history';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDayMonth, formatDose, formatTime } from '@/lib/format';
 import { Icon, type IconName } from '@/ui/icon';
-import { AppText, Screen, Segmented } from '@/ui/primitives';
+import { AppText, Highlight, Screen, ScreenTitle, Segmented } from '@/ui/primitives';
 import { profileLabel } from '@/ui/profile-filter';
 
 const WEEKDAY = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -48,13 +48,10 @@ export default function HistoryScreen() {
 
   const days = useMemo(() => {
     if (!med) return [];
-    const findRecord = indexDoses(logs);
     // Até agora, mais as doses de hoje que já foram registradas adiantado (tomada cedo ou pulada).
-    const entries = generateDoseTimes(toMedicationPlan(med), from, to)
-      .map((at) => {
-        const log = findRecord(doseOwner(med), at);
-        return { at, log, state: doseState(at, log, now, tolerance).state };
-      })
+    // Registros de antes de uma mudança de horário entram também, no horário em que estavam previstos.
+    const entries = historyEntries(generateDoseTimes(toMedicationPlan(med), from, to), logs, doseOwner(med))
+      .map(({ at, record: log }) => ({ at, log, state: doseState(at, log, now, tolerance).state }))
       .filter((e) => e.at <= now || e.log)
       .reverse();
     const byDay = new Map<string, typeof entries>();
@@ -86,12 +83,11 @@ export default function HistoryScreen() {
 
   return (
     <Screen edges={['left', 'right']}>
-      <AppText variant="title" accessibilityRole="header" style={{ marginTop: Spacing.two }}>
-        {[med.name, med.strength].filter(Boolean).join(' ')}
-      </AppText>
-      <AppText color="textSecondary">
-        {profileLabel(profile)} · {formatDose(med.doseAmount, med.unit)}
-      </AppText>
+      <ScreenTitle
+        eyebrow="Histórico"
+        title={[med.name, med.strength].filter(Boolean).join(' ')}
+        subtitle={`${profileLabel(profile)} · ${formatDose(med.doseAmount, med.unit)}`}
+      />
 
       <View style={{ marginTop: Spacing.three }}>
         <Segmented
@@ -106,9 +102,19 @@ export default function HistoryScreen() {
       </View>
 
       {all.length ? (
-        <AppText variant="bodyStrong" style={{ marginTop: Spacing.three }}>
-          {taken} de {all.length} dose{all.length === 1 ? '' : 's'} tomada{all.length === 1 ? '' : 's'} no período
-        </AppText>
+        <View
+          style={styles.summary}
+          accessible
+          accessibilityLabel={`${taken} de ${all.length} dose${all.length === 1 ? '' : 's'} tomada${all.length === 1 ? '' : 's'} no período`}>
+          <Highlight>
+            <AppText variant="heading">
+              {taken} de {all.length}
+            </AppText>
+          </Highlight>
+          <AppText color="textSecondary">
+            dose{all.length === 1 ? '' : 's'} tomada{all.length === 1 ? '' : 's'} no período
+          </AppText>
+        </View>
       ) : (
         <AppText color="textSecondary" style={{ marginTop: Spacing.four }}>
           Ainda não houve nenhuma dose prevista neste período.
@@ -137,9 +143,10 @@ export default function HistoryScreen() {
                     i < entries.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
                     pressed && { opacity: 0.8 },
                   ]}>
-                  <Icon name={look.icon} size={16} color={look.color} />
+                  {/* Estado em texto neutro; a cor fica só no ícone pequeno, para a lista não virar um mar de vermelho. */}
+                  <Icon name={look.icon} size={14} color={look.color} />
                   <View style={{ flex: 1 }}>
-                    <AppText variant="bodyStrong" color={e.state === 'TAKEN' ? 'text' : look.color}>
+                    <AppText variant="bodyStrong">
                       {look.label}
                       {real}
                     </AppText>
@@ -161,6 +168,7 @@ export default function HistoryScreen() {
 }
 
 const styles = StyleSheet.create({
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.two, marginTop: Spacing.three },
   day: { marginTop: Spacing.four, marginBottom: Spacing.two },
   list: { borderRadius: Radius.md, borderCurve: 'continuous', borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: Spacing.three },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 10 },

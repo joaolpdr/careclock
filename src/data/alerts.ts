@@ -1,5 +1,5 @@
 import { doseOwner, toMedicationPlan } from '@/db/mappers';
-import type { MedicationRow } from '@/db/schema';
+import type { MedicationRow, SyncEventRow } from '@/db/schema';
 import { addDays, daysBetween, startOfDay, toLocalDate } from '@/domain/dates';
 import { indexDoses } from '@/domain/dose-identity';
 import { doseState } from '@/domain/dose-state';
@@ -57,6 +57,8 @@ export interface CareAlerts {
   doses: DoseAlert[];
   incomplete: IncompleteAlert[];
   treatments: TreatmentAlert[];
+  /** Avisos da sincronização (`sync_events`): recusas, dose já registrada, conflitos, acesso perdido… */
+  sync: SyncEventRow[];
   total: number;
 }
 
@@ -170,6 +172,7 @@ export function buildAlerts(views: MedicationView[], logs: DoseRecord[], now: Da
     doses,
     incomplete,
     treatments,
+    sync: [],
     total: prescriptions.length + stock.length + doses.length + incomplete.length + treatments.length,
   };
 }

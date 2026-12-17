@@ -16,8 +16,13 @@ export interface AuthPort {
   getToken(): Promise<string | null>;
   /** `record_consent`. Lança `AccountError` (`offline`, `unknown`). */
   recordConsent(version: string): Promise<void>;
-  /** Apaga a sessão deste celular na hora e avisa o servidor sem esperar resposta. */
-  signOut(): Promise<void>;
+  /**
+   * Apaga a sessão deste celular na hora e encerra a sessão no servidor (renovando o token antes, se vencido).
+   * `serverSignedOut` falso: sem internet. A renovação fica guardada e `finishSignOut` tenta de novo depois.
+   */
+  signOut(): Promise<{ serverSignedOut: boolean }>;
+  /** Encerra no servidor uma sessão de uma saída anterior sem internet. Nada a fazer: resolve na hora. */
+  finishSignOut(): Promise<void>;
   /** Escuta o aviso `changed` do canal privado `patient:<id>`. Devolve a função que para de escutar. */
   listen(patientUid: string, onChanged: (version: number) => void): () => void;
   /** App em primeiro plano ou não: a renovação automática da sessão só roda com ele aberto. */
@@ -27,5 +32,6 @@ export interface AuthPort {
 /** O que sair (e o plano `replace`) apaga fora do banco. */
 export interface DeviceCleanup {
   cancelReminders(): Promise<void>;
-  deleteAllPhotos(): Promise<void>;
+  /** Apaga as fotos de receitas, menos as de `inUse` (caminhos relativos). Lista vazia: apaga todas. */
+  deletePhotos(inUse: string[]): Promise<void>;
 }

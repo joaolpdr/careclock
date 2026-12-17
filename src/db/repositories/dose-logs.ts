@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, lt, or } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, or, sql } from 'drizzle-orm';
 
 import { doseKey, indexDoses, isSameDose } from '@/domain/dose-identity';
 import { dropUnsentDose, enqueue, newUid, syncStateOf } from '@/sync/outbox';
@@ -10,7 +10,6 @@ import {
   doseSnoozes,
   medications,
   profiles,
-  stockMovements,
   type DoseLogRow,
   type DoseStatus,
   type MedicationRow,
@@ -66,14 +65,6 @@ export function createDoseLogRepository(db: AppDatabase) {
       enqueue(tx, sync.patientUid, { fn: 'undo_dose', args: { p_record: log.uid, p_movement_id: returned?.uid ?? newUid(tx) } });
     }
   };
-
-  const countedAfter = (tx: AppDatabase, medicationId: number, clock: number): boolean =>
-    tx
-      .select({ id: stockMovements.id })
-      .from(stockMovements)
-      .where(and(eq(stockMovements.medicationId, medicationId), eq(stockMovements.kind, 'COUNT'), gt(stockMovements.clock, clock)))
-      .limit(1)
-      .get() !== undefined;
 
   const clearSnooze = (tx: AppDatabase, med: MedicationRow, scheduledAt: Date) => {
     const owner = doseOwner(med);
@@ -131,9 +122,10 @@ export function createDoseLogRepository(db: AppDatabase) {
           .returning()
           .get();
         if (sync) {
-          // Fora do modo offline o servidor descontaria "agora", por cima de uma contagem que já inclui esta dose.
-          const keepClock = stock && stillTaken && countedAfter(tx, medicationId, stock.clock);
-          enqueue(tx, sync.patientUid, doseOperation(log, med.uid, keepClock ? true : undefined));
+          // Só a hora mudou: o desconto fica no momento do original, o mesmo da devolução (`stock_clock - 1`).
+          // Fora do modo offline o servidor poderia usar a hora dele e descontar por cima de uma contagem
+          // feita depois, inclusive por outro celular que este ainda não recebeu.
+          enqueue(tx, sync.patientUid, doseOperation(log, med.uid, stock && stillTaken ? true : undefined));
         }
         return log;
       });
@@ -168,6 +160,16 @@ export function createDoseLogRepository(db: AppDatabase) {
         const previous = find(tx, med, scheduledAt);
         if (previous) removeLog(tx, med, previous, syncOf(tx, med));
       });
+    },
+
+    /** Última dose registrada (tomada ou pulada): o mais tarde entre o horário previsto e o da tomada. */
+    lastRecordedAt(medicationId: number): Date | null {
+      const row = db
+        .select({ at: sql<number | null>`max(max(${doseLogs.scheduledAt}, coalesce(${doseLogs.takenAt}, 0)))` })
+        .from(doseLogs)
+        .where(eq(doseLogs.medicationId, medicationId))
+        .get();
+      return row?.at != null ? new Date(row.at) : null;
     },
 
     /** Registros na janela `[from, to)` por horário previsto. */

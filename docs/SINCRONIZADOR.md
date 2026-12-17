@@ -23,8 +23,8 @@ Paciente sem linha em `sync_patients` é só deste aparelho: nada vai para a fil
 - **Estoque:** `COUNT` e `PURCHASE` viram `add_stock_movement` com o mesmo `uid` e `clock` do movimento local. `DOSE` vai dentro de `record_dose`.
 - **Registrar dose:** `record_dose` com o `uid` do registro e, se TAKEN, `stock_uid`/`stock_clock` do movimento. `p_offline` fica ausente.
 - **Corrigir dose já registrada** = desfazer e registrar de novo, com `uid` novo, numa só transação, também para paciente local. A quantidade de uma dose que já era TAKEN é mantida.
-  TAKEN → TAKEN (só a hora mudou): o novo desconto reusa o `stock_clock` do original. Se houve contagem depois dela, a operação leva `p_offline: true`,
-  senão o servidor usaria a hora dele e descontaria de novo do que já foi contado.
+  TAKEN → TAKEN (só a hora mudou): o novo desconto reusa o `stock_clock` do original e a operação leva sempre `p_offline: true`. Assim o desconto fica
+  no mesmo momento da devolução; senão o servidor poderia usar a hora dele e descontar de novo de uma contagem feita depois, até por outro celular.
 - **Desfazer dose:** o estorno entra em `stock_clock - 1` (o par se anula, sem criar comprimido nem mexer em contagem posterior). Registro antigo sem `stock_clock` e TAKEN: em paciente local, estorno "agora"; em paciente sincronizado, nenhum estorno, porque o servidor não conhece o desconto.
   Se o `record_dose` daquele `uid` ainda está na fila com `attempts = 0`, sai da fila e nada é enviado. Senão, entra `undo_dose` com o `uid` do estorno.
 - **Excluir paciente:** apaga localmente, retira da fila as outras operações dele e enfileira `delete_patient` (principal) ou `leave_patient` (convidado).
@@ -40,8 +40,8 @@ Tudo é validado antes: um dado que o servidor recusaria gera erro com o nome do
 
 ## Ciclo (`src/sync/engine.ts`)
 
-`createSyncEngine({ db, transport, photos, now? }).sync() → Promise<SyncOutcome>`, com `{ status: 'ok' | 'offline' | 'signed_out' | 'partial', error? }`.
-Nunca lança. Chamadas simultâneas não rodam dois ciclos ao mesmo tempo; um pedido feito durante um ciclo garante outro ciclo depois dele.
+`createSyncEngine({ db, transport, photos, now? }).sync() → Promise<SyncOutcome>`, com `{ status: 'ok' | 'offline' | 'signed_out' | 'partial' | 'error', error? }`.
+Nunca lança: um erro inesperado vira `error`, e o encadeamento de ciclos nunca fica rejeitado. Chamadas simultâneas não rodam dois ciclos ao mesmo tempo; um pedido feito durante um ciclo garante outro ciclo depois dele.
 
 1. `myPatients()`.
    - Paciente do servidor desconhecido aqui: cria `sync_patients` com `cursor` 0. O perfil nasce na primeira página (`isOwner` falso), ou reaproveita o de mesmo `uid`.
@@ -59,7 +59,10 @@ Nunca lança. Chamadas simultâneas não rodam dois ciclos ao mesmo tempo; um pe
 - `p_offline` ausente vira falso só se `attempts` era 0 e a operação tem menos de 30 s; senão, verdadeiro.
 - `p_clock` e `p_recorded_at` são corrigidos por `clockOffset()` quando o desvio passa de 3 s. O desvio usado só muda se o novo diferir do anterior em mais de 3 s, para não trocar a ordem entre lotes.
   Um `p_clock` que já veio do servidor não é corrigido.
-- Antes de `add_prescription` com foto, o arquivo é enviado. Arquivo perdido: a receita segue sem foto (`p_photo_path` nulo).
+- Antes de `add_prescription` com foto, o arquivo é enviado. Arquivo perdido ou recusado: a receita segue sem foto (`p_photo_path` nulo)
+  e entra o evento `photo_not_sent` (`{ prescription, medication }`).
+- Lote recusado inteiro (`ServerError` na chamada `push`): reenvia as operações uma a uma; a recusada vira `{error}` (evento `rejected`)
+  e sai da fila, as outras seguem. A fila nunca trava por uma operação estragada.
 - Cada resposta remove a operação da fila, na mesma transação dos efeitos:
 
 | Resposta | Efeito |
@@ -76,12 +79,21 @@ Nunca lança. Chamadas simultâneas não rodam dois ciclos ao mesmo tempo; um pe
 
 Cada página é uma transação: confere a fila, aplica, grava `cursor = next`. Interromper entre páginas não perde nem repete trabalho.
 
+- Dose que chega com outro autor (`recorded_by` diferente do `recordedByMember` local; nulo = este aparelho) perde o `recordedByProfileId`:
+  deixa de aparecer como "por você".
 - Linhas casam por `uid`. Valores do servidor substituem os locais, e `version` é gravada. Campos que só existem aqui (`isOwner`, `photoUri`) são mantidos.
 - Dose: antes de gravar, apaga outra linha local do mesmo remédio com o mesmo `dose_key` **ou** o mesmo `scheduled_at` e `uid` diferente (já está morta no servidor). O adiamento local da dose registrada sai.
 - `tombstones` apagam a linha pelo `uid`; desconhecida = ignorar. Repetir páginas antigas dá o mesmo resultado.
 - Mudança de fuso do paciente vale também para os remédios dele.
 - O estoque de cada remédio tocado é recalculado no fim da página.
 - Uma página traz todos os `members` e `medications` com versão maior que `p_after` (sem o teto de `next`), para uma dose nunca chegar antes do remédio dela.
+
+## Avisos (`sync_events`)
+
+`kind`: `rejected`, `already_recorded`, `conflict`, `access_lost` (sincronizador), `photo_not_sent` (envio de foto) e
+`not_started` (serviço da conta: `{ name, reason: 'self_exists' | 'invalid_data', detail? }`). A coluna é texto: os dois últimos
+não precisam de migration, mas o tipo `SyncEventKind` em `src/db/schema.ts` ainda não os lista (o código usa `SyncNoticeKind`,
+em `src/sync/types.ts`). A tela Atenção mostra todos; dispensar apaga a linha (`src/sync/events.ts`).
 
 ## Garantias a provar
 

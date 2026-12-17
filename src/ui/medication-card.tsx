@@ -11,18 +11,18 @@ import { formatDayMonth, formatDose, formatSchedule, PRESCRIPTION_LABEL, unitLab
 import { profileLabel } from './profile-filter';
 import { AppText, Badge, Badges, Card } from './primitives';
 
-/** Selos de tratamento, receita e pendências (US-08, US-09, US-11, US-22). */
+/** Selos de tratamento, receita e pendências (US-08, US-09, US-11, US-22). Neutros; cor só no que pede ação. */
 export function MedicationBadges({ view }: { view: MedicationView }) {
   const { med, renewal } = view;
   return (
     <Badges>
       {med.treatmentType === 'CONTINUOUS' ? (
-        <Badge label="Uso contínuo" tone="brand" />
+        <Badge label="Uso contínuo" />
       ) : (
-        <Badge label={`Temporário${med.durationDays ? ` · ${med.durationDays} dias` : ''}`} tone="info" />
+        <Badge label={`Temporário${med.durationDays ? ` · ${med.durationDays} dias` : ''}`} />
       )}
-      {med.prescriptionType === 'CONTROLE_ESPECIAL' ? <Badge label="Controle especial" tone="controlled" /> : null}
-      {med.prescriptionType === 'ANTIMICROBIANO' ? <Badge label="Antimicrobiano" tone="warn" /> : null}
+      {med.prescriptionType === 'CONTROLE_ESPECIAL' ? <Badge label="Controle especial" /> : null}
+      {med.prescriptionType === 'ANTIMICROBIANO' ? <Badge label="Antimicrobiano" /> : null}
       {view.missingPrescription ? <Badge label="Falta a receita" icon="prescription" tone="warn" /> : null}
       {renewal?.status === 'EXPIRED' ? <Badge label="Receita vencida" tone="danger" /> : null}
       {renewal?.status === 'RENEW_SOON' ? (
@@ -94,7 +94,9 @@ export function MedicationCard({ view, showPerson }: { view: MedicationView; sho
             <AppText variant="small" color="textSecondary">
               Estoque
             </AppText>
-            <AppText variant="smallStrong">{stock.text}</AppText>
+            <AppText variant="smallStrong" color={stock.tone === 'ok' ? 'text' : stock.tone === 'low' ? 'warn' : 'danger'}>
+              {stock.text}
+            </AppText>
           </View>
           <StockBar ratio={stock.ratio} tone={stock.tone} />
         </View>

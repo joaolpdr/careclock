@@ -3,12 +3,22 @@ import { View } from 'react-native';
 
 import { pendingLabel, tripDates, tripPeople, tripTitle, type TripView } from '@/data/trip-view';
 import type { LocalDate } from '@/domain/types';
+import { formatDateBR, formatDayMonth } from '@/lib/format';
 
 import { Icon } from './icon';
-import { AppText, Badge, Badges, Card, Row } from './primitives';
+import { AppText, Badge, Badges, Card, Highlight, Row } from './primitives';
 
 /** Uma viagem na lista (T35). Passada mostra só o que foi, sem pendência. */
-export function TripCard({ view, today }: { view: TripView; today: LocalDate }) {
+export function TripCard({
+  view,
+  today,
+  highlightDeparture = false,
+}: {
+  view: TripView;
+  today: LocalDate;
+  /** Marca-texto na data de ida: só na próxima viagem da lista. */
+  highlightDeparture?: boolean;
+}) {
   const { trip, phase, items, packedCount, pending, packedMeds } = view;
   const title = tripTitle(trip);
   const people = tripPeople(view);
@@ -31,6 +41,15 @@ export function TripCard({ view, today }: { view: TripView; today: LocalDate }) 
       <Row gap={12}>
         <View style={{ flex: 1 }}>
           <AppText variant="subheading">{title}</AppText>
+          {highlightDeparture ? (
+            <View style={{ marginTop: 2, marginBottom: 2 }}>
+              <Highlight>
+                <AppText variant="bodyStrong">
+                  Ida em {trip.departureOn.startsWith(today.slice(0, 4)) ? formatDayMonth(trip.departureOn) : formatDateBR(trip.departureOn)}
+                </AppText>
+              </Highlight>
+            </View>
+          ) : null}
           <AppText variant="small" color="textSecondary">
             {[dates, people].filter(Boolean).join(' · ')}
           </AppText>

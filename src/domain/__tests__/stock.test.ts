@@ -1,4 +1,4 @@
-import { consumptionBetween, stockForecast } from '../stock';
+import { consumptionBetween, stockCountToSave, stockForecast } from '../stock';
 import type { MedicationPlan } from '../types';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
@@ -62,5 +62,14 @@ describe('stockForecast', () => {
 
   it('rejeita dose zero', () => {
     expect(() => stockForecast({ ...metformina, doseAmount: 0 }, 10, at(2026, 12, 5))).toThrow('Dose');
+  });
+});
+
+describe('stockCountToSave', () => {
+  it('só conta o que a pessoa mudou no campo', () => {
+    expect(stockCountToSave(null, '')).toBeNull();
+    expect(stockCountToSave('10 ', '10')).toBeNull();
+    expect(stockCountToSave('12', '10')).toBe('12');
+    expect(stockCountToSave('', '10')).toBe('');
   });
 });

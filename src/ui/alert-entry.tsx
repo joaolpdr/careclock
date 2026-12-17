@@ -7,7 +7,10 @@ import { useTheme } from '@/hooks/use-theme';
 import { Icon } from './icon';
 import { AppText } from './primitives';
 
-/** Entrada discreta para a central de alertas (T13). Some quando não há nada a resolver. */
+/**
+ * Entrada discreta para a central de alertas (T13). Some quando não há nada a resolver.
+ * Cartão padrão: a cor fica só no ícone, para não competir com o marca-texto da próxima dose.
+ */
 export function AlertEntry({ count }: { count: number }) {
   const theme = useTheme();
   if (count <= 0) return null;
@@ -18,7 +21,7 @@ export function AlertEntry({ count }: { count: number }) {
       accessibilityLabel={label}
       accessibilityHint="Abre receitas, estoque e pendências"
       onPress={() => router.push('/alertas')}
-      style={({ pressed }) => [styles.entry, { backgroundColor: theme.warnSoft }, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.entry, { backgroundColor: theme.surface, borderColor: theme.border }, pressed && styles.pressed]}>
       <Icon name="warning" size={17} color="warn" />
       <AppText variant="smallStrong" style={{ flex: 1 }}>
         {label}
@@ -38,6 +41,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: Radius.md,
     borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   pressed: { transform: [{ scale: 0.98 }] },
 });

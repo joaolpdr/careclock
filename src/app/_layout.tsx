@@ -14,11 +14,14 @@ SplashScreen.preventAutoHideAsync();
 export const unstable_settings = { anchor: "(tabs)" };
 
 function RootStack() {
-  const { done } = useOnboardingState();
+  const { done, ready } = useOnboardingState();
 
+  // A abertura só sai quando já se sabe se é a primeira vez: sem isso, as boas-vindas piscam para quem já usa.
+  // A pilha monta desde o primeiro render (montada depois, o Expo Router perde a rota inicial e a tela fica branca);
+  // é a abertura, ainda à frente, que esconde a troca de guard enquanto os dados chegam.
   useEffect(() => {
-    SplashScreen.hideAsync();
-  }, []);
+    if (ready) SplashScreen.hide();
+  }, [ready]);
 
   return (
     <>
@@ -36,7 +39,7 @@ function RootStack() {
         {/* Fora dos guards: a conta abre nas boas-vindas ("Já tenho conta") e em Ajustes. */}
         <Stack.Screen
           name="conta"
-          options={{ title: "Sua conta", presentation: "modal" }}
+          options={{ title: "", presentation: "modal" }}
         />
         <Stack.Protected guard={done}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -47,22 +50,22 @@ function RootStack() {
           <Stack.Screen name="remedio/[id]/index" options={{ title: "" }} />
           <Stack.Screen
             name="remedio/[id]/editar"
-            options={{ title: "Editar remédio", presentation: "modal" }}
+            options={{ title: "", presentation: "modal" }}
           />
           <Stack.Screen
             name="remedio/encerrados"
-            options={{ title: "Encerrados" }}
+            options={{ title: "" }}
           />
           <Stack.Screen
             name="dependente/novo"
-            options={{ title: "Novo dependente", presentation: "modal" }}
+            options={{ title: "", presentation: "modal" }}
           />
           <Stack.Screen
             name="dependente/adicionado"
             options={{ headerShown: false, presentation: "modal" }}
           />
-          <Stack.Screen name="dependente/[id]" options={{ title: "Editar" }} />
-          <Stack.Screen name="ajustes" options={{ title: "Ajustes" }} />
+          <Stack.Screen name="dependente/[id]" options={{ title: "" }} />
+          <Stack.Screen name="ajustes" options={{ title: "" }} />
           <Stack.Screen
             name="dose"
             options={{
@@ -85,21 +88,21 @@ function RootStack() {
           />
           <Stack.Screen
             name="remedio/[id]/historico"
-            options={{ title: "Histórico" }}
+            options={{ title: "" }}
           />
-          <Stack.Screen name="alertas" options={{ title: "Atenção" }} />
+          <Stack.Screen name="alertas" options={{ title: "" }} />
           <Stack.Screen
             name="remedio/[id]/comprar"
-            options={{ title: "Comprei mais", presentation: "modal" }}
+            options={{ title: "", presentation: "modal" }}
           />
           <Stack.Screen
             name="remedio/[id]/nova-receita"
-            options={{ title: "Nova receita", presentation: "modal" }}
+            options={{ title: "", presentation: "modal" }}
           />
           <Stack.Screen name="viagem/[id]" options={{ title: "" }} />
           <Stack.Screen
             name="viagem/nova"
-            options={{ title: "Nova viagem", presentation: "modal" }}
+            options={{ title: "", presentation: "modal" }}
           />
         </Stack.Protected>
       </Stack>

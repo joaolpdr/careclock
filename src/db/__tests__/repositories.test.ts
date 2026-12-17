@@ -277,6 +277,14 @@ describe('dose logs', () => {
     });
   });
 
+  it('última dose registrada: o mais tarde entre o previsto e a tomada', () => {
+    const med = medsRepo.create(levotiroxina(profilesRepo.createOwner({ name: 'João' }).id));
+    expect(logsRepo.lastRecordedAt(med.id)).toBeNull();
+    logsRepo.record(med.id, at(2026, 12, 4, 6), 'SKIPPED', at(2026, 12, 4, 6));
+    logsRepo.record(med.id, at(2026, 12, 5, 6), 'TAKEN', at(2026, 12, 5, 6), { takenAt: at(2026, 12, 5, 8) });
+    expect(logsRepo.lastRecordedAt(med.id)).toEqual(at(2026, 12, 5, 8));
+  });
+
   it('medicamento inexistente não grava nada', () => {
     expect(() => logsRepo.record(999, at(2026, 12, 5), 'TAKEN', at(2026, 12, 5))).toThrow();
     expect(logsRepo.between(at(2026, 1, 1), at(2027, 1, 1))).toHaveLength(0);

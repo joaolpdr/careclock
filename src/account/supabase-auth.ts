@@ -8,6 +8,10 @@ import { AccountError } from './types';
 
 /** Chave da sessão no armazenamento (só letras, números e pontos: regra do SecureStore). */
 export const SESSION_KEY = 'careclock.sessao';
+/** Renovação de uma sessão que saiu sem internet: só serve para encerrá-la no servidor depois. */
+export const PENDING_SIGN_OUT_KEY = 'careclock.saida';
+/** Sair não pode ficar preso esperando a rede. */
+const SIGN_OUT_TIMEOUT_MS = 10_000;
 
 export interface SupabaseAuthOptions {
   url: string;
@@ -19,6 +23,7 @@ export interface SupabaseAuthOptions {
 
 interface StoredSession {
   access_token?: string;
+  refresh_token?: string;
   user?: { id?: string; email?: string };
 }
 
@@ -82,18 +87,58 @@ export function createSupabaseAuth({ url, publishableKey, storage, realtime = tr
     },
 
     async signOut() {
-      const token = (await readStored())?.access_token;
-      // Sem esperar resposta: o servidor só invalida a renovação desta sessão.
-      if (token) {
-        fetch(`${base}/auth/v1/logout?scope=local`, {
-          method: 'POST',
-          headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
-        }).catch(() => {});
+      const stored = await readStored();
+      let serverSignedOut = false;
+      try {
+        // O cliente renova o token vencido antes de pedir o encerramento, e apaga a sessão local mesmo sem rede.
+        const { error } = await withTimeout(client.auth.signOut({ scope: 'local' }), SIGN_OUT_TIMEOUT_MS);
+        serverSignedOut = !error;
+      } catch {
+        serverSignedOut = false;
       }
-      await storage.removeItem(SESSION_KEY);
-      // Sem sessão guardada, o cliente só limpa o que tem na memória e para a renovação e o tempo real.
-      await client.auth.signOut({ scope: 'local' }).catch(() => {});
+      await storage.removeItem(SESSION_KEY).catch(() => {});
       client.realtime.disconnect();
+      if (!stored?.refresh_token) return { serverSignedOut: true }; // não havia sessão para encerrar
+      if (!serverSignedOut) {
+        // Sem internet: guarda só a renovação, para encerrar a sessão no servidor quando der.
+        await storage.setItem(PENDING_SIGN_OUT_KEY, JSON.stringify({ refresh_token: stored.refresh_token })).catch(() => {});
+      }
+      return { serverSignedOut };
+    },
+
+    async finishSignOut() {
+      const raw = await storage.getItem(PENDING_SIGN_OUT_KEY).catch(() => null);
+      if (!raw) return;
+      let refreshToken: string | undefined;
+      try {
+        refreshToken = (JSON.parse(raw) as { refresh_token?: string }).refresh_token;
+      } catch {
+        refreshToken = undefined;
+      }
+      if (refreshToken) {
+        // Lança sem rede: fica guardado para a próxima vez.
+        const renewed = await withTimeout(
+          fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
+            method: 'POST',
+            headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh_token: refreshToken }),
+          }),
+          SIGN_OUT_TIMEOUT_MS,
+        );
+        if (renewed.status === 429 || renewed.status >= 500) return;
+        if (renewed.ok) {
+          const { access_token: token } = (await renewed.json()) as { access_token?: string };
+          if (token) {
+            const out = await withTimeout(
+              fetch(`${base}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: publishableKey, Authorization: `Bearer ${token}` } }),
+              SIGN_OUT_TIMEOUT_MS,
+            );
+            if (out.status === 429 || out.status >= 500) return;
+          }
+        }
+        // Outra resposta (renovação recusada): a sessão já não vale no servidor.
+      }
+      await storage.removeItem(PENDING_SIGN_OUT_KEY);
     },
 
     listen(patientUid, onChanged) {
@@ -116,6 +161,14 @@ export function createSupabaseAuth({ url, publishableKey, storage, realtime = tr
       else void client.auth.stopAutoRefresh().catch(() => {});
     },
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new OfflineError('Tempo esgotado')), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 /** Erro do Supabase → código que a tela traduz. A mensagem técnica nunca vai para a tela. */

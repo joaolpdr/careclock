@@ -88,20 +88,53 @@ $$
     else to_char(p_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI"Z"') end
 $$;
 
+-- Marca que já existe não gasta versão nem gera aviso: o gatilho de versão roda antes do "on conflict".
 create function private.bury(p_id uuid, p_kind text, me public.members) returns void
   language sql set search_path = '' as
-$$ insert into public.tombstones (id, patient_id, kind, deleted_by, version) values (p_id, me.patient_id, p_kind, me.id, 0) on conflict do nothing $$;
+$$
+  insert into public.tombstones (id, patient_id, kind, deleted_by, version)
+  select p_id, me.patient_id, p_kind, me.id, 0 where not exists (select 1 from public.tombstones where id = p_id)
+  on conflict do nothing
+$$;
 
+/*
+ * Hora livre para um movimento. O estorno de uma dose entra em `clock - 1` (ver return_dose), então essa hora fica
+ * reservada: um desconto de dose só entra onde ela está vazia, e nenhum outro movimento ocupa a de um desconto.
+ * Sem isso, o estorno podia empatar com uma contagem e cair do lado errado dela. O app faz o mesmo (src/db/stock.ts).
+ * Todas as escritas travam o paciente antes (private.enter): a conferência não corre contra outra.
+ */
+create function private.free_clock(p_clock bigint, p_medication uuid, p_dose boolean) returns bigint
+  language plpgsql stable set search_path = '' as
+$$
+declare c bigint := p_clock;
+begin
+  if p_dose then
+    -- Um pouco depois, nunca antes: a dose continua depois de tudo o que já vinha antes dela.
+    while exists (select 1 from public.stock_movements m where m.medication_id = p_medication
+                  and (m.clock in (c - 1, c) or (m.clock = c + 1 and m.kind = 'DOSE' and m.amount < 0))) loop
+      c := c + 1;
+    end loop;
+  else
+    -- Um pouco antes: o movimento continua antes da dose cuja hora reservada ele ocuparia.
+    while exists (select 1 from public.stock_movements m where m.medication_id = p_medication
+                  and m.clock = c + 1 and m.kind = 'DOSE' and m.amount < 0) loop
+      c := c - 1;
+    end loop;
+  end if;
+  return c;
+end $$;
+
+-- `p_clock` já vem decidido por quem chama (safe_clock e free_clock, ou a hora reservada do estorno).
 create function private.move_stock(p_id uuid, p_medication uuid, p_kind text, p_amount numeric, p_clock bigint, me public.members) returns void
   language sql set search_path = '' as
 $$
   insert into public.stock_movements (id, patient_id, medication_id, kind, amount, clock, created_by, version)
-  values (p_id, me.patient_id, p_medication, p_kind, p_amount, private.safe_clock(p_clock, p_medication), me.id, 0)
+  values (p_id, me.patient_id, p_medication, p_kind, p_amount, p_clock, me.id, 0)
 $$;
 
 /*
- * Devolve uma dose ao estoque logo antes do desconto original. Assim o par se anula exatamente:
- * não cria comprimido quando o estoque estava zerado e não altera uma contagem feita depois.
+ * Devolve uma dose ao estoque logo antes do desconto original, na hora que free_clock deixou livre. Assim o par se anula
+ * exatamente: não cria comprimido quando o estoque estava zerado e não altera uma contagem feita depois.
  */
 create function private.return_dose(p_id uuid, r public.dose_records, me public.members) returns void
   language sql set search_path = '' as
@@ -133,7 +166,7 @@ end $$;
 -- Paciente ----------------------------------------------------------------------
 
 /*
- * `p_is_self`: o paciente é a própria pessoa. No máximo um ativo por conta (o segundo dá `invalid`).
+ * `p_is_self`: o paciente é a própria pessoa. No máximo um ativo por conta (o segundo dá `self_exists`).
  * Reenviar a criação devolve o mesmo resultado e não muda a marca.
  */
 create function public.create_patient(p_id uuid, p_display_name text, p_data jsonb, p_is_self boolean default false) returns jsonb
@@ -159,7 +192,7 @@ begin
   insert into public.patients (id, name, relationship, birth_date, color, time_zone)
     values (p_id, row.name, row.relationship, row.birth_date, row.color, row.time_zone);
   -- A trava acima (por conta) faz duas criações simultâneas com "eu" verem uma à outra.
-  if coalesce(p_is_self, false) and exists (select 1 from private.self_patients where user_id = uid) then perform private.fail('invalid'); end if;
+  if coalesce(p_is_self, false) and exists (select 1 from private.self_patients where user_id = uid) then perform private.fail('self_exists'); end if;
   insert into public.members (patient_id, user_id, role, display_name, version)
     values (p_id, uid, 'PRINCIPAL', p_display_name, 0) returning id into member;
   if coalesce(p_is_self, false) then insert into private.self_patients (user_id, member_id) values (uid, member); end if;
@@ -299,7 +332,8 @@ declare
   patient uuid;
   me public.members;
 begin
-  -- Antes de olhar o código: senão o erro de nome diria de graça que o código existe.
+  -- Antes de olhar o código: senão o erro diria de graça que o código existe, e a tentativa nem seria contada.
+  if not exists (select 1 from private.consents where user_id = uid) then perform private.fail('consent_required'); end if;
   if p_display_name is null or not private.valid_text(p_display_name, 60) then perform private.fail('invalid'); end if;
   select * into found_invite from private.find_invite(p_code);
   if found_invite.status <> 'ok' then return jsonb_build_object('status', found_invite.status); end if;
@@ -462,7 +496,7 @@ begin
     if existing.medication_id <> p_medication then perform private.fail('not_found'); end if;
     return jsonb_build_object('status', 'ok');
   end if;
-  perform private.move_stock(p_id, p_medication, p_kind, p_amount, p_clock, me);
+  perform private.move_stock(p_id, p_medication, p_kind, p_amount, private.free_clock(private.safe_clock(p_clock, p_medication), p_medication, false), me);
   return jsonb_build_object('status', 'ok');
 exception when data_exception or integrity_constraint_violation then
   perform private.fail('invalid');
@@ -503,6 +537,10 @@ begin
   select * into second from public.dose_conflicts where id = p_id;
   if found then
     if second.medication_id <> p_medication then perform private.fail('not_found'); end if;
+    -- Alguém já decidiu: repetir "conflict" faria a pergunta voltar para quem reenviou.
+    if second.resolution is not null then
+      return jsonb_build_object('status', 'already_resolved', 'conflict_id', second.id, 'record_id', second.dose_record_id, 'resolution', second.resolution);
+    end if;
     return jsonb_build_object('status', 'conflict', 'conflict_id', second.id, 'record_id', second.dose_record_id);
   end if;
 
@@ -516,6 +554,7 @@ begin
   if not p_offline then
     clock := greatest(clock, (select max(m.clock) + 1 from public.stock_movements m where m.medication_id = p_medication and deducts));
   end if;
+  if deducts then clock := private.free_clock(clock, p_medication, true); end if;
 
   if first.id is null then
     insert into public.dose_records (id, patient_id, medication_id, dose_key, scheduled_at, status, amount, taken_at, note, recorded_at, recorded_by, stock_applied, stock_clock, version)
@@ -614,6 +653,12 @@ begin
     if first.status <> 'TAKEN' or second.status <> 'TAKEN' then perform private.fail('invalid'); end if;
   elsif p_resolution = 'USE_SECOND' then
     perform private.return_dose(gen_random_uuid(), first, me);
+  end if;
+  -- O desconto do segundo só entra agora: a hora dele pode ter sido ocupada enquanto ninguém decidia.
+  if p_resolution <> 'KEEP_FIRST' and second.deducts_stock then
+    second.stock_clock := private.free_clock(second.stock_clock, first.medication_id, true);
+  end if;
+  if p_resolution = 'USE_SECOND' then
     update public.dose_records set status = second.status, amount = second.amount, taken_at = second.taken_at, note = second.note,
       recorded_at = second.recorded_at, recorded_by = second.recorded_by, stock_applied = second.deducts_stock,
       stock_clock = second.stock_clock where id = first.id;
@@ -622,7 +667,7 @@ begin
     perform private.move_stock(gen_random_uuid(), first.medication_id, 'DOSE', -second.amount, second.stock_clock, me);
   end if;
   update public.dose_conflicts set resolution = p_resolution, resolved_by = me.id, resolved_at = now(),
-    stock_applied = p_resolution <> 'KEEP_FIRST' and second.deducts_stock,
+    stock_applied = p_resolution <> 'KEEP_FIRST' and second.deducts_stock, stock_clock = second.stock_clock,
     replaced = case when p_resolution = 'USE_SECOND' then to_jsonb(first) - array['patient_id', 'medication_id', 'version'] end
     where id = p_conflict;
   return jsonb_build_object('status', 'ok', 'resolution', p_resolution);
@@ -661,7 +706,10 @@ begin
   result := jsonb_build_object('patient', to_jsonb(patient), 'version', patient.version, 'next', upto, 'done', upto >= patient.version);
   foreach t in array array['members', 'medications', 'prescriptions', 'dose_records', 'dose_conflicts', 'stock_movements', 'tombstones'] loop
     -- Remédios e membros sem o teto da página: uma dose nunca chega antes do remédio dela nem do autor.
-    execute format('select coalesce(jsonb_agg(to_jsonb(r) order by r.version), ''[]'') from public.%I r where r.patient_id = $1 and r.version > $2 and r.version <= $3', t)
+    -- members sem user_id: a conta de cada cuidador não sai do servidor (nem há permissão de ler essa coluna).
+    execute format('select coalesce(jsonb_agg(to_jsonb(r) order by r.version), ''[]'') from %s r where r.patient_id = $1 and r.version > $2 and r.version <= $3',
+      case t when 'members' then '(select id, patient_id, role, display_name, joined_at, removed_at, version from public.members)'
+             else format('public.%I', t) end)
       into rows using p_patient, since, case when t in ('members', 'medications') then patient.version else upto end;
     result := result || jsonb_build_object(t, rows);
   end loop;

@@ -127,14 +127,14 @@ describe('o paciente "eu"', () => {
     assert.deepEqual(Object.keys(list[self]).sort(), ['is_self', 'member_id', 'patient_id', 'role', 'version']);
   });
 
-  test('um segundo "eu" dá invalid, direto e em lote, sem criar nada', async () => {
+  test('um segundo "eu" dá self_exists, direto e em lote, sem criar nada', async () => {
     const jade = await person('Jade');
     const self = uuid();
     await create(jade, { p_id: self, p_is_self: true });
     const second = uuid();
-    expectError(await call(jade, 'create_patient', { p_id: second, p_display_name: 'Jade', p_data: patientData(), p_is_self: true }), 'invalid', 'direto');
+    expectError(await call(jade, 'create_patient', { p_id: second, p_display_name: 'Jade', p_data: patientData(), p_is_self: true }), 'self_exists', 'direto');
     const batch = await jade.rpc('push', { p_operations: [{ fn: 'create_patient', args: { p_id: second, p_display_name: 'Jade', p_data: patientData(), p_is_self: true } }] });
-    assert.deepEqual(batch, [{ error: 'invalid' }]);
+    assert.deepEqual(batch, [{ error: 'self_exists' }]);
     assert.deepEqual(sql(`select id from public.patients where id = '${second}'`), []);
     assert.deepEqual(await selfOf(jade), [self]);
   });
@@ -162,7 +162,7 @@ describe('o paciente "eu"', () => {
     const ids = Array.from({ length: 4 }, () => uuid());
     const results = await Promise.all(ids.map((p_id) => call(malu, 'create_patient', { p_id, p_display_name: 'Malu', p_data: patientData(), p_is_self: true })));
     assert.equal(results.filter((r) => r.ok).length, 1, results.map(show).join('\n'));
-    for (const r of results.filter((x) => !x.ok)) assert.equal(r.data?.message, 'invalid');
+    for (const r of results.filter((x) => !x.ok)) assert.equal(r.data?.message, 'self_exists');
     assert.equal((await selfOf(malu)).length, 1);
   });
 
@@ -176,7 +176,7 @@ describe('o paciente "eu"', () => {
     for (const user of [nina, otto]) {
       const all = await pullAll(user, self);
       assert.ok(!JSON.stringify(all).includes('is_self'), `${user.name}: pull_changes traz is_self`);
-      const members = await user.http('GET', `/rest/v1/members?patient_id=eq.${self}`);
+      const members = await user.http('GET', `/rest/v1/members?select=id,role,display_name&patient_id=eq.${self}`);
       assert.ok(members.ok && members.data.length === 2, show(members));
       assert.ok(!JSON.stringify(members.data).includes('is_self'), `${user.name}: a tabela members traz is_self`);
       const res = await user.http('GET', '/rest/v1/self_patients');

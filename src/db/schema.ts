@@ -292,7 +292,7 @@ export const syncEvents = sqliteTable('sync_events', {
   createdAt: createdAt(),
 });
 
-export type SyncEventKind = 'already_recorded' | 'conflict' | 'rejected' | 'access_lost';
+export type SyncEventKind = 'already_recorded' | 'conflict' | 'rejected' | 'access_lost' | 'photo_not_sent' | 'not_started';
 
 /** Cuidadores de cada paciente sincronizado, inclusive os que saíram (o histórico mostra o nome). */
 export const members = sqliteTable(

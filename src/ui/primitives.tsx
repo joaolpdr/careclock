@@ -91,6 +91,65 @@ export function Screen({
   );
 }
 
+/**
+ * O único título de cada tela: grande, à esquerda, no conteúdo. A barra de cima só navega (voltar/fechar).
+ * `eyebrow` vai acima (data, pessoa); `subtitle`, abaixo; `trailing`, à direita do título.
+ */
+export function ScreenTitle({
+  title,
+  eyebrow,
+  subtitle,
+  trailing,
+}: {
+  title: ReactNode;
+  eyebrow?: ReactNode;
+  subtitle?: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <View style={styles.screenTitle}>
+      {typeof eyebrow === 'string' ? (
+        <AppText variant="eyebrow" color="textSecondary">
+          {eyebrow}
+        </AppText>
+      ) : (
+        eyebrow
+      )}
+      <View style={styles.screenTitleRow}>
+        <View style={{ flex: 1 }}>
+          {typeof title === 'string' ? (
+            <AppText variant="title" accessibilityRole="header">
+              {title}
+            </AppText>
+          ) : (
+            title
+          )}
+        </View>
+        {trailing}
+      </View>
+      {typeof subtitle === 'string' ? (
+        <AppText color="textSecondary">{subtitle}</AppText>
+      ) : (
+        subtitle
+      )}
+    </View>
+  );
+}
+
+/**
+ * Traço de marca-texto atrás de um texto curto. É a assinatura visual do app: amarelo só para
+ * o número que importa na tela (próxima dose, até quando o estoque dura, data da viagem). Um por tela.
+ */
+export function Highlight({ children, active = true }: { children: ReactNode; active?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.highlightWrap}>
+      {active ? <View pointerEvents="none" style={[styles.highlight, { backgroundColor: theme.highlight }]} /> : null}
+      {children}
+    </View>
+  );
+}
+
 export function Card({
   children,
   style,
@@ -167,8 +226,10 @@ export function Button({
     danger: { bg: theme.danger, fg: '#FFFFFF' },
     dangerGhost: { bg: 'transparent', fg: theme.danger },
   };
-  const { bg, fg } = palette[variant];
   const isDisabled = disabled || loading;
+  // Desativado não fica "apagado": vira cinza com texto legível (verde claro com branco parecia quebrado).
+  const solid = variant === 'primary' || variant === 'danger';
+  const { bg, fg } = disabled && solid ? { bg: theme.backgroundSelected, fg: theme.textSecondary } : palette[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -179,7 +240,7 @@ export function Button({
         compact && styles.buttonCompact,
         { backgroundColor: bg },
         pressed && styles.pressed,
-        isDisabled && styles.disabled,
+        isDisabled && !(disabled && solid) && styles.disabled,
         style,
       ]}
       {...rest}>
@@ -578,6 +639,10 @@ export function Loading() {
 }
 
 const styles = StyleSheet.create({
+  screenTitle: { marginTop: Spacing.three, marginBottom: Spacing.two, gap: Spacing.one },
+  screenTitleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  highlightWrap: { alignSelf: 'flex-start' },
+  highlight: { position: 'absolute', left: -5, right: -5, top: '38%', bottom: -1, borderRadius: 3, transform: [{ rotate: '-2deg' }] },
   content: { paddingHorizontal: Spacing.four - 4, paddingBottom: Spacing.five, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
   footer: { paddingHorizontal: Spacing.four - 4, paddingTop: 12, paddingBottom: Spacing.three, borderTopWidth: 1, gap: Spacing.one },
   card: { borderRadius: Radius.md, borderCurve: 'continuous', padding: Spacing.three },

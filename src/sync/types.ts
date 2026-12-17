@@ -102,7 +102,7 @@ export interface RemotePatient extends PatientData {
 }
 
 export interface RemoteMember extends RemoteRow {
-  user_id: string | null;
+  /** A conta (`user_id`) não sai pela API: cuidadores se identificam pelo `id` (member_id). */
   role: Role;
   display_name: string;
   joined_at: string;
@@ -177,6 +177,14 @@ export interface ChangesPage {
   stock_movements: RemoteMovement[];
   tombstones: RemoteTombstone[];
 }
+
+/**
+ * Tipos de aviso em `sync_events`. Além dos do banco (`SyncEventKind` em src/db/schema.ts):
+ * - `photo_not_sent`: a receita subiu sem a foto (arquivo perdido ou recusado). Payload: `{ prescription, medication }` (uids).
+ * - `not_started`: um perfil deste celular não pôde começar a sincronizar. Payload: `{ name, reason }`.
+ * A coluna é texto livre: não precisa de migration.
+ */
+export type SyncNoticeKind = 'already_recorded' | 'conflict' | 'rejected' | 'access_lost' | 'photo_not_sent' | 'not_started';
 
 /** Falha de transporte: nada se sabe sobre o que o servidor fez. Tenta de novo depois. */
 export class OfflineError extends Error {}

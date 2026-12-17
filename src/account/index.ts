@@ -12,9 +12,11 @@ import { deviceCleanup } from './device';
 import { secureSessionStore } from './secure-session';
 import { createAccountService, type AccountService } from './service';
 import { createSupabaseAuth } from './supabase-auth';
-import { AccountError, type AccountState, type LoginPlan } from './types';
+import { AccountError, type AccountState, type LoginPlan, type SignOutCheck, type SignOutResult } from './types';
 
 export * from './types';
+/** Chave em `app_settings`: limpeza de uma saída anterior ainda pendente (a tela de boas-vindas avisa). */
+export { CLEANUP_KEY } from './local-data';
 
 let service: AccountService | null | undefined;
 
@@ -57,8 +59,9 @@ export const verifyCode = (email: string, code: string): Promise<LoginPlan> => r
 export const confirmLogin = (options: { consent: boolean }): Promise<void> => required().confirmLogin(options);
 export const cancelLogin = (): Promise<void> => required().cancelLogin();
 export const syncNow = (): void => getService()?.syncNow();
-export const prepareSignOut = (): Promise<{ unsent: number }> => required().prepareSignOut();
-export const signOut = (): Promise<void> => required().signOut();
+export const prepareSignOut = (): Promise<SignOutCheck> => required().prepareSignOut();
+/** Depois de `prepareSignOut`: recusa com `unsent_changed` se entrou alteração nova na fila desde a conferência. */
+export const signOut = (): Promise<SignOutResult> => required().signOut();
 
 /**
  * Liga o sincronizador e seus gatilhos. Montado uma vez em `src/app/_layout.tsx`, depois do banco aberto.

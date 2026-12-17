@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-import { doseArgs, join, medicationData, newPatient, newUser, pullAll, sql, uuid } from './helpers.mjs';
+import { doseArgs, exec, join, medicationData, newPatient, newUser, pullAll, sql, uuid } from './helpers.mjs';
 
 // O app importa './zone' sem extensão. Com isto, o teste usa o código do próprio app, e não uma cópia dele.
 registerHooks({
@@ -869,4 +869,88 @@ test('o mesmo id para outra dose é recusado, em vez de sumir com ela', async ()
   await t.guest.rpc('record_dose', args);
   const other = new Date(ms(args.p_scheduled_at) + 12 * 3_600_000).toISOString();
   await changesNothing(t, 'id repetido', () => fails(t.guest.rpc('record_dose', { ...args, p_scheduled_at: other }), 'invalid'));
+});
+
+// ───────────────────────── Revisão de 15/12 ─────────────────────────
+
+const movementsOf = (t) => sql(`select id, kind, amount::float as amount, clock::bigint as clock from public.stock_movements where medication_id = '${t.medicationId}' order by clock, id`);
+const countExact = (t, amount, clock) => t.owner.rpc('add_stock_movement', { p_id: uuid(), p_medication: t.medicationId, p_kind: 'COUNT', p_amount: amount, p_clock: clock });
+function expectNoTies(t, what) {
+  const clocks = movementsOf(t).map((m) => Number(m.clock));
+  assert.equal(new Set(clocks).size, clocks.length, `${what}: dois movimentos na mesma hora (${clocks.join(', ')})`);
+}
+
+test('estorno nunca empata: uma contagem já na hora anterior empurra o desconto um pouco para frente', async () => {
+  const t = await team([], { stock: null });
+  const x = Date.now() - 60_000;
+  await countExact(t, 20, x - 1);
+  const dose = await record(t.owner, t.medicationId, { p_offline: true, p_clock: x });
+  const discount = movementsOf(t).find((m) => m.kind === 'DOSE');
+  assert.equal(Number(discount.clock), x + 1, 'o desconto devia sair da hora reservada');
+  assert.equal(Number(sql(`select stock_clock from public.dose_records where id = '${dose.record_id}'`)[0].stock_clock), x + 1, 'o registro guarda a hora real');
+  await expectStock(t, 19, 'antes de desfazer');
+  assert.equal((await undo(t.owner, dose.record_id)).status, 'ok');
+  expectNoTies(t, 'depois de desfazer');
+  await expectStock(t, 20, 'desfazer devolve exatamente a dose, depois da contagem');
+});
+
+test('estorno nunca empata: uma contagem na hora reservada de uma dose entra um pouco antes', async () => {
+  for (let i = 0; i < 3; i++) {
+    const t = await team([], { stock: null });
+    const x = Date.now() - 60_000;
+    await countExact(t, 10, x - 30_000);
+    const dose = await record(t.owner, t.medicationId, { p_offline: true, p_clock: x });
+    await countExact(t, 20, x - 1); // outro celular, sem internet, contou "logo antes" da dose
+    const count = movementsOf(t).find((m) => m.kind === 'COUNT' && m.amount === 20);
+    assert.equal(Number(count.clock), x - 2, 'a contagem devia deixar a hora reservada livre');
+    await expectStock(t, 19, 'contagem e depois a dose');
+    await undo(t.owner, dose.record_id);
+    expectNoTies(t, 'depois de desfazer');
+    await expectStock(t, 20, 'o estorno cai entre a contagem e o desconto');
+  }
+});
+
+test('estorno nunca empata: o desconto adiado de um conflito procura hora livre ao ser decidido', async () => {
+  const t = await team(['Carla'], { stock: null });
+  const y = Date.now() - 60_000;
+  const first = await record(t.owner, t.medicationId);
+  const { conflict_id } = await record(t.guest, t.medicationId, { p_offline: true, p_clock: y });
+  await countExact(t, 20, y - 1);
+  await resolve(t.guest, conflict_id, 'BOTH');
+  assert.equal(Number(sql(`select stock_clock from public.dose_conflicts where id = '${conflict_id}'`)[0].stock_clock), y + 1);
+  expectNoTies(t, 'depois de decidir');
+  await undo(t.owner, first.record_id);
+  await undo(t.owner, first.record_id);
+  expectNoTies(t, 'depois de desfazer as duas');
+  await expectStock(t, 20, 'as duas doses desfeitas: sobra a contagem');
+});
+
+test('reenviar o segundo registro de um conflito já decidido dá already_resolved, não conflito de novo', async () => {
+  for (const resolution of RESOLUTIONS) {
+    const t = await conflicted();
+    await resolve(t.owner, t.conflictId, resolution);
+    const again = await changesNothing(t, resolution, () => t.guest.rpc('record_dose', t.secondArgs));
+    assert.deepEqual(again, { status: 'already_resolved', conflict_id: t.conflictId, record_id: t.recordId, resolution }, resolution);
+    const [batch] = await t.guest.rpc('push', { p_operations: [{ fn: 'record_dose', args: t.secondArgs }] });
+    assert.equal(batch.status, 'already_resolved', `${resolution}, em lote`);
+  }
+  const open = await conflicted();
+  assert.equal((await open.guest.rpc('record_dose', open.secondArgs)).status, 'conflict', 'controle: sem decisão continua conflito');
+});
+
+test('lápide repetida não gasta versão nem gera aviso', async () => {
+  const t = await team();
+  const doomed = uuid();
+  await t.owner.rpc('save_medication', { p_patient: t.patientId, p_id: doomed, p_data: medicationData() });
+  await t.owner.rpc('delete_medication', { p_id: doomed });
+  const version = () => Number(sql(`select version from public.patients where id = '${t.patientId}'`)[0].version);
+  const notices = () => sql(`select count(*)::int as n from realtime.messages where topic = 'patient:${t.patientId}'`)[0].n;
+  const before = { version: version(), notices: notices() };
+  // Direto na função interna, com a marca que já existe.
+  exec(`select private.bury(t.id, t.kind, m) from public.tombstones t, public.members m where t.id = '${doomed}' and m.id = '${t.memberId}'`);
+  // E pelos caminhos do app: reenviar a exclusão.
+  assert.equal((await t.owner.rpc('delete_medication', { p_id: doomed })).status, 'ok');
+  await t.owner.rpc('push', { p_operations: [{ fn: 'delete_medication', args: { p_id: doomed } }] });
+  assert.deepEqual({ version: version(), notices: notices() }, before);
+  assert.equal(sql(`select count(*)::int as n from public.tombstones where id = '${doomed}'`)[0].n, 1);
 });

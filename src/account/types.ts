@@ -27,12 +27,26 @@ export type AccountErrorCode =
   | 'too_many_attempts'
   | 'offline'
   | 'consent_required'
+  /** Ao sair: entrou alteração nova na fila depois da conferência. A tela confere de novo. */
+  | 'unsent_changed'
   | 'unknown';
 
 export class AccountError extends Error {
   constructor(readonly code: AccountErrorCode, message?: string) {
     super(message ?? code);
   }
+}
+
+/** O que `prepareSignOut` conferiu. `offline`: sem internet agora (a sessão no servidor só é encerrada depois). */
+export interface SignOutCheck {
+  unsent: number;
+  offline: boolean;
+}
+
+/** Como foi a saída. `cleaned` falso: fotos ou lembretes ficaram e serão apagados ao abrir o app. */
+export interface SignOutResult {
+  cleaned: boolean;
+  serverSignedOut: boolean;
 }
 
 /** Versão do texto de aceite enviada ao servidor. Mudou o texto, muda a versão. */

@@ -2,11 +2,12 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { useAccount } from '@/account';
 import { MinTouch, Spacing } from '@/constants/theme';
 import { useActiveMedications, useProfiles } from '@/data/hooks';
 import { useTheme } from '@/hooks/use-theme';
 import { Icon } from '@/ui/icon';
-import { AppText, Avatar, Button, Card, Screen } from '@/ui/primitives';
+import { AppText, Avatar, Button, Card, Screen, ScreenTitle } from '@/ui/primitives';
 
 function age(birthDate: string | null): string | null {
   if (!birthDate) return null;
@@ -22,24 +23,26 @@ export default function FamilyScreen() {
   const theme = useTheme();
   const profiles = useProfiles();
   const meds = useActiveMedications();
+  // Só leitura: o texto sobre onde ficam os dados depende de haver conta aberta.
+  const signedIn = useAccount().status === 'signed_in';
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <AppText variant="title" accessibilityRole="header">
-          Família
-        </AppText>
-        <Pressable
-          onPress={() => router.push('/ajustes')}
-          accessibilityRole="button"
-          accessibilityLabel="Ajustes"
-          style={[styles.iconButton, { backgroundColor: theme.backgroundElement }]}>
-          <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={theme.text} size={22} />
-        </Pressable>
-      </View>
-      <AppText color="textSecondary">Gerencie os remédios de quem você cuida.</AppText>
+      <ScreenTitle
+        title="Família"
+        subtitle="Gerencie os remédios de quem você cuida."
+        trailing={
+          <Pressable
+            onPress={() => router.push('/ajustes')}
+            accessibilityRole="button"
+            accessibilityLabel="Ajustes"
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
+            <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={theme.text} size={22} />
+          </Pressable>
+        }
+      />
 
-      <View style={{ gap: 10, marginTop: 18 }}>
+      <View style={{ gap: 10, marginTop: Spacing.three }}>
         {profiles.map((p) => {
           const count = meds.filter((m) => m.profileId === p.id).length;
           const details = [p.relationship, age(p.birthDate), `${count} ${count === 1 ? 'remédio' : 'remédios'}`]
@@ -67,16 +70,18 @@ export default function FamilyScreen() {
 
       <Button
         title="Adicionar dependente"
-        icon={<Icon name="plus" size={18} />}
-        variant="secondary"
-        style={{ marginTop: Spacing.three }}
+        icon={<Icon name="plus" size={18} color="onBrand" />}
+        style={{ marginTop: Spacing.four }}
         onPress={() => router.push('/dependente/novo')}
       />
 
       <Card style={{ marginTop: Spacing.four }}>
         <AppText variant="subheading">Seus dados de saúde são protegidos</AppText>
         <AppText variant="small" color="textSecondary" style={{ marginTop: Spacing.one }}>
-          Por enquanto ficam só neste celular. O CareClock não substitui orientação médica: siga sempre a prescrição.
+          {signedIn
+            ? 'Ficam neste celular e na sua conta, protegidos. Só quem você convidar vê.'
+            : 'Ficam só neste celular. Ninguém mais vê.'}{' '}
+          O CareClock não substitui orientação médica: siga sempre a prescrição.
         </AppText>
       </Card>
     </Screen>
@@ -84,7 +89,7 @@ export default function FamilyScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.two, marginBottom: Spacing.two },
   iconButton: { width: MinTouch, height: MinTouch, borderRadius: MinTouch / 2, alignItems: 'center', justifyContent: 'center' },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.92 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 14 },
 });

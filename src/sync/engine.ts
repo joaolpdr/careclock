@@ -9,8 +9,8 @@ import { pushQueue, type PushContext } from './push';
 import { OfflineError, ServerError, SignedOutError, type PhotoFiles, type Transport } from './types';
 
 export interface SyncOutcome {
-  /** `partial`: algum paciente falhou, os outros foram sincronizados. */
-  status: 'ok' | 'offline' | 'signed_out' | 'partial';
+  /** `partial`: algum paciente falhou, os outros foram sincronizados. `error`: o ciclo parou por um erro inesperado. */
+  status: 'ok' | 'offline' | 'signed_out' | 'partial' | 'error';
   /** Código do servidor ou mensagem técnica. Nunca contém dado de saúde. */
   error?: string;
 }
@@ -64,8 +64,9 @@ export function createSyncEngine({ db, transport, photos, now = () => Date.now()
 
   async function cycle(): Promise<SyncOutcome> {
     let failure: string | undefined;
-    const photosBefore = localPhotos(db);
+    let photosBefore: string[] = [];
     try {
+      photosBefore = localPhotos(db);
       const confirmed = confirmedPatients(db);
       const remote = await transport.myPatients();
       reconcilePatients(db, confirmed, remote);
@@ -86,23 +87,40 @@ export function createSyncEngine({ db, transport, photos, now = () => Date.now()
       failure ??= describe(e);
     } finally {
       // Paciente perdido ou receita excluída por outra pessoa: o arquivo sai junto com os dados.
-      const inUse = new Set(localPhotos(db));
-      await photos.remove(photosBefore.filter((uri) => !inUse.has(uri))).catch(() => {});
+      try {
+        const inUse = new Set(localPhotos(db));
+        await photos.remove(photosBefore.filter((uri) => !inUse.has(uri)));
+      } catch {
+        // Fica para o próximo ciclo: os arquivos continuam fora do banco.
+      }
     }
     return failure === undefined ? { status: 'ok' } : { status: 'partial', error: failure };
   }
 
+  /** Nunca rejeita: um erro inesperado vira `{ status: 'error' }` e o próximo ciclo roda normalmente. */
+  async function safeCycle(): Promise<SyncOutcome> {
+    try {
+      return await cycle();
+    } catch (e) {
+      return { status: 'error', error: describe(e) };
+    }
+  }
+
+  /** Fim do último ciclo pedido. Nunca rejeita, para o encadeamento não travar. */
   let last: Promise<unknown> = Promise.resolve();
   /** Ciclo que ainda não começou: todos os pedidos feitos até lá cabem nele. */
   let waiting: Promise<SyncOutcome> | null = null;
 
   return {
     sync() {
-      waiting ??= last = last.then(() => {
+      if (waiting) return waiting;
+      const next = last.then(() => {
         waiting = null;
-        return cycle();
-      }) as Promise<SyncOutcome>;
-      return waiting;
+        return safeCycle();
+      });
+      last = next.catch(() => {});
+      waiting = next;
+      return next;
     },
   };
 }

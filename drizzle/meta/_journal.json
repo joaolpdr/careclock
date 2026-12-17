@@ -71,6 +71,13 @@
       "when": 1797337962408,
       "tag": "0009_conta",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797340670432,
+      "tag": "0010_reparo_chaves_de_dose",
+      "breakpoints": true
     }
   ]
 }

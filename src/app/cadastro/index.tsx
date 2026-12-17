@@ -25,7 +25,16 @@ export default function PickMedicationScreen() {
   return (
     <Screen
       edges={['left', 'right', 'bottom']}
-      footer={<Button title="Continuar" disabled={!picked || !draft.profileId} onPress={() => router.push('/cadastro/dose')} />}>
+      footer={
+        <>
+          {picked && draft.profileId ? null : (
+            <AppText variant="small" color="textSecondary" style={{ textAlign: 'center' }}>
+              {draft.profileId ? 'Escolha um remédio da lista para continuar.' : 'Escolha para quem é o remédio.'}
+            </AppText>
+          )}
+          <Button title="Continuar" disabled={!picked || !draft.profileId} onPress={() => router.push('/cadastro/dose')} />
+        </>
+      }>
       <RegistrationHeader step={1} title="Qual remédio?" />
       <WhoPicker value={draft.profileId} onChange={(profileId) => update({ profileId })} />
 

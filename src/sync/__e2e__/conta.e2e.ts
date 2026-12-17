@@ -58,9 +58,9 @@ async function cell(name: string): Promise<Cell> {
   };
   const device: DeviceCleanup = {
     cancelReminders: async () => void cleanup.push('lembretes'),
-    deleteAllPhotos: async () => {
+    deletePhotos: async (inUse) => {
       cleanup.push('fotos');
-      files.clear();
+      for (const path of [...files.keys()]) if (!inUse.includes(path)) files.delete(path);
     },
   };
   const transport = createHttpTransport({ baseUrl: API, publishableKey: PUBLISHABLE, getToken: () => auth.getToken() });
@@ -163,11 +163,11 @@ it('A envia, B fica igual e sai, C com dados próprios recebe o plano replace', 
   expect(ownerOf(b).map((p) => [p.uid, p.name])).toEqual([[ana.uid, 'Ana']]);
 
   // B sai: nada a enviar, e o celular fica vazio.
-  expect(await b.service.prepareSignOut()).toEqual({ unsent: 0 });
+  expect(await b.service.prepareSignOut()).toEqual({ unsent: 0, offline: false });
   await b.service.signOut();
   expect(b.service.getState()).toEqual({ status: 'signed_out' });
   expect(await b.auth.storedUser()).toBeNull();
-  expect(b.cleanup).toEqual(['lembretes', 'fotos', 'lembretes']);
+  expect(b.cleanup).toEqual(['lembretes', 'fotos']);
   expect(Object.values(tableCounts(b.db)).every((n) => n === 0)).toBe(true);
   // Na conta nada mudou.
   expectSameAsServer(a, patients);

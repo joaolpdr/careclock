@@ -12,7 +12,7 @@ import {
   type LoginPlan,
 } from "@/account";
 import { Spacing } from "@/constants/theme";
-import { useOnboardingState } from "@/data/hooks";
+import { isOnboardingDone } from "@/data/hooks";
 import { successBuzz } from "@/lib/haptics";
 import { accountErrorText, medications, people } from "@/ui/account-copy";
 import { Icon, type IconName } from "@/ui/icon";
@@ -24,6 +24,7 @@ import {
   LinkButton,
   Notice,
   Screen,
+  ScreenTitle,
   TextField,
 } from "@/ui/primitives";
 
@@ -87,12 +88,12 @@ export default function AccountScreen() {
     return () => clearTimeout(t);
   }, [resendIn]);
 
-  const { done } = useOnboardingState();
   // Aberta direto (link, ou o app reaberto aqui), não há para onde voltar: sem titular, "/" está protegida.
+  // Lê o banco na hora: depois de baixar ou trocar os dados, o estado da renderização anterior já é velho.
   const close = () =>
     router.canGoBack()
       ? router.back()
-      : router.replace(done ? "/" : "/boas-vindas");
+      : router.replace(isOnboardingDone() ? "/" : "/boas-vindas");
 
   const requestCode = async (again = false) => {
     const value = email.trim().toLowerCase();
@@ -132,7 +133,7 @@ export default function AccountScreen() {
   };
 
   const confirm = async () => {
-    if (!plan) return;
+    if (!plan || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -162,7 +163,8 @@ export default function AccountScreen() {
   const header = (
     <Stack.Screen
       options={{
-        title: step === "plan" ? "Confirmar" : "Sua conta",
+        // Sem título na barra: o título da tela fica no conteúdo (docs/DESIGN.md, item 1).
+        title: "",
         gestureEnabled: step !== "plan",
         headerLeft: () => (
           <Pressable
@@ -189,27 +191,24 @@ export default function AccountScreen() {
       <Screen
         edges={["left", "right", "bottom"]}
         footer={
-          <Button
-            title="Receber código"
-            loading={busy}
-            disabled={!email.trim()}
-            onPress={() => requestCode()}
-          />
+          <>
+            {!email.trim() ? (
+              <MissingHint text="Digite o e-mail para continuar" />
+            ) : null}
+            <Button
+              title="Receber código"
+              loading={busy}
+              disabled={!email.trim()}
+              onPress={() => requestCode()}
+            />
+          </>
         }
       >
         {header}
-        <AppText
-          variant="title"
-          accessibilityRole="header"
-          style={{ marginTop: Spacing.three }}
-        >
-          Cuidar junto e não perder nada
-        </AppText>
-        <AppText color="textSecondary" style={{ marginTop: Spacing.two }}>
-          A conta serve para compartilhar o cuidado com outra pessoa e para
-          recuperar os dados num celular novo. Sem conta, o app continua
-          funcionando.
-        </AppText>
+        <ScreenTitle
+          title="Cuidar junto e não perder nada"
+          subtitle="A conta serve para compartilhar o cuidado com outra pessoa e para recuperar os dados num celular novo. Sem conta, o app continua funcionando."
+        />
         <View style={styles.benefits}>
           {BENEFITS.map((b) => (
             <View key={b.icon} style={styles.benefit}>
@@ -254,27 +253,30 @@ export default function AccountScreen() {
       <Screen
         edges={["left", "right", "bottom"]}
         footer={
-          <Button
-            title="Entrar"
-            loading={busy}
-            disabled={code.length !== CODE_LENGTH}
-            onPress={() => checkCode()}
-          />
+          <>
+            {code.length !== CODE_LENGTH && !busy ? (
+              <MissingHint text="Digite os 6 números do código" />
+            ) : null}
+            <Button
+              title="Entrar"
+              loading={busy}
+              disabled={code.length !== CODE_LENGTH}
+              onPress={() => checkCode()}
+            />
+          </>
         }
       >
         {header}
-        <AppText
-          variant="title"
-          accessibilityRole="header"
-          style={{ marginTop: Spacing.three }}
-        >
-          Digite o código
-        </AppText>
-        <AppText color="textSecondary" style={{ marginTop: Spacing.two }}>
-          Enviamos um código de 6 números para{" "}
-          <AppText variant="bodyStrong">{email}</AppText>. Ele vale por 10
-          minutos.
-        </AppText>
+        <ScreenTitle
+          title="Digite o código"
+          subtitle={
+            <AppText color="textSecondary">
+              Enviamos um código de 6 números para{" "}
+              <AppText variant="bodyStrong">{email}</AppText>. Ele vale por 10
+              minutos.
+            </AppText>
+          }
+        />
         <Field label="Código do e-mail">
           <TextField
             value={code}
@@ -342,6 +344,9 @@ export default function AccountScreen() {
       edges={["left", "right", "bottom"]}
       footer={
         <>
+          {blocked ? (
+            <MissingHint text="Marque a autorização para continuar" />
+          ) : null}
           <Button
             title={
               plan.kind === "download"
@@ -375,12 +380,6 @@ export default function AccountScreen() {
       }
     >
       {header}
-      <View style={styles.signedAs}>
-        <Icon name="mail" size={15} color="textSecondary" />
-        <AppText variant="small" color="textSecondary" style={{ flex: 1 }}>
-          Entrando como {email}
-        </AppText>
-      </View>
       <PlanBody
         plan={plan}
         email={email}
@@ -402,17 +401,26 @@ function PlanBody({
   consent: boolean;
   onToggleConsent: () => void;
 }) {
+  const signedAs = (
+    <View style={styles.signedAs}>
+      <Icon name="mail" size={15} color="textSecondary" />
+      <AppText variant="small" color="textSecondary" style={{ flex: 1 }}>
+        Entrando como {email}
+      </AppText>
+    </View>
+  );
   if (plan.kind === "download") {
     return (
       <>
-        <AppText variant="title" accessibilityRole="header">
-          Trazer os dados da conta
-        </AppText>
-        <AppText color="textSecondary" style={{ marginTop: Spacing.two }}>
-          {plan.accountPatients > 0
-            ? `A conta tem ${people(plan.accountPatients)} com remédios. Tudo vai aparecer neste celular.`
-            : "A conta ainda não tem ninguém cadastrado. Depois de entrar, o que você cadastrar aqui fica guardado nela."}
-        </AppText>
+        <ScreenTitle
+          eyebrow={signedAs}
+          title="Trazer os dados da conta"
+          subtitle={
+            plan.accountPatients > 0
+              ? `A conta tem ${people(plan.accountPatients)} com remédios. Tudo vai aparecer neste celular.`
+              : "A conta ainda não tem ninguém cadastrado. Depois de entrar, o que você cadastrar aqui fica guardado nela."
+          }
+        />
         <Notice
           icon="download"
           tone="brand"
@@ -430,15 +438,15 @@ function PlanBody({
     const local = `${people(plan.localProfiles)} e ${medications(plan.localMedications)}`;
     return (
       <>
-        <AppText variant="title" accessibilityRole="header">
-          Guardar os dados na conta
-        </AppText>
-        <AppText color="textSecondary" style={{ marginTop: Spacing.two }}>
-          {`Os dados deste celular (${local}) vão para a conta.`}
-          {plan.accountPatients > 0
-            ? ` E o que já está na conta (${people(plan.accountPatients)}) aparece aqui.`
-            : ""}
-        </AppText>
+        <ScreenTitle
+          eyebrow={signedAs}
+          title="Guardar os dados na conta"
+          subtitle={`Os dados deste celular (${local}) vão para a conta.${
+            plan.accountPatients > 0
+              ? ` E o que já está na conta (${people(plan.accountPatients)}) aparece aqui.`
+              : ""
+          }`}
+        />
         <Notice
           icon="upload"
           tone="brand"
@@ -459,9 +467,7 @@ function PlanBody({
       : `os dados da conta ${email}`;
   return (
     <>
-      <AppText variant="title" accessibilityRole="header">
-        Trocar os dados deste celular
-      </AppText>
+      <ScreenTitle eyebrow={signedAs} title="Trocar os dados deste celular" />
       <Notice
         icon="warning"
         tone="danger"
@@ -498,13 +504,7 @@ const styles = StyleSheet.create({
   links: { marginTop: Spacing.two, gap: Spacing.one, alignItems: "flex-start" },
   waitText: { paddingVertical: Spacing.two },
   center: { textAlign: "center" },
-  signedAs: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: Spacing.three,
-    marginBottom: Spacing.two,
-  },
+  signedAs: { flexDirection: "row", alignItems: "center", gap: 6 },
 });
 
 /** Conta vazia num celular vazio: o que for cadastrado depois vai para a conta, então o aceite vem agora. */
@@ -527,15 +527,20 @@ function ConsentBox({
       <Checkbox checked={consent} onToggle={onToggle}>
         <AppText variant="small">{SERVER_CONSENT}</AppText>
       </Checkbox>
-      {!consent ? (
-        <AppText
-          variant="small"
-          color="textSecondary"
-          style={{ marginTop: Spacing.two }}
-        >
-          Marque a autorização para continuar.
-        </AppText>
-      ) : null}
     </View>
+  );
+}
+
+/** Frase curta junto ao botão desativado dizendo o que falta (docs/DESIGN.md, item 3). */
+function MissingHint({ text }: { text: string }) {
+  return (
+    <AppText
+      variant="small"
+      color="textSecondary"
+      style={styles.center}
+      accessibilityLiveRegion="polite"
+    >
+      {text}
+    </AppText>
   );
 }

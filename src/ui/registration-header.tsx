@@ -3,9 +3,9 @@ import { View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 
-import { AppText, LinkButton, StepsBar } from './primitives';
+import { LinkButton, ScreenTitle, StepsBar } from './primitives';
 
-/** Cabeçalho comum dos passos do cadastro: "Cancelar", barra de passos, título. */
+/** Cabeçalho comum dos passos do cadastro: "Cancelar" na barra, barra de passos e o único título da tela. */
 export function RegistrationHeader({ step, title, eyebrow }: { step: number; title: string; eyebrow?: string }) {
   return (
     <View style={{ marginTop: Spacing.one }}>
@@ -15,12 +15,7 @@ export function RegistrationHeader({ step, title, eyebrow }: { step: number; tit
         }}
       />
       <StepsBar step={step} total={3} />
-      <AppText variant="small" color="textSecondary">
-        Passo {step} de 3{eyebrow ? ` · ${eyebrow}` : ''}
-      </AppText>
-      <AppText variant="heading" style={{ fontSize: 26, lineHeight: 32, marginTop: Spacing.one }} accessibilityRole="header">
-        {title}
-      </AppText>
+      <ScreenTitle eyebrow={`Passo ${step} de 3${eyebrow ? ` · ${eyebrow}` : ''}`} title={title} />
     </View>
   );
 }

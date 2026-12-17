@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 
@@ -9,7 +9,7 @@ import { repositories } from '@/db/client';
 import { DEFAULT_TRAVEL_MARGIN_DAYS } from '@/domain/travel';
 import { formatDateBR, todayLocal } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
-import { AppText, Button, Chip, ChipGroup, Field, Row, Screen, Stepper, TextField } from '@/ui/primitives';
+import { AppText, Button, Chip, ChipGroup, Field, Row, Screen, ScreenTitle, Stepper, TextField } from '@/ui/primitives';
 
 /** `profileIds: null` = ninguém mexeu ainda; com uma pessoa só, ela já vai. */
 type FormState = Omit<TripForm, 'profileIds'> & { profileIds: number[] | null };
@@ -77,8 +77,14 @@ export default function NewTripScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']} footer={<Button title={editing ? 'Salvar alterações' : 'Calcular o que levar'} onPress={save} />}>
-      <Stack.Screen options={{ title: editing ? 'Editar viagem' : 'Nova viagem' }} />
+    <Screen
+      edges={['left', 'right', 'bottom']}
+      contentStyle={{ paddingBottom: Spacing.six }}
+      footer={<Button title={editing ? 'Salvar alterações' : 'Calcular o que levar'} onPress={save} />}>
+      <ScreenTitle
+        title={editing ? 'Editar viagem' : 'Nova viagem'}
+        subtitle={editing ? undefined : 'Diga as datas e quem vai. Calculamos quanto de cada remédio levar.'}
+      />
 
       <Field label="Destino" optional>
         <TextField

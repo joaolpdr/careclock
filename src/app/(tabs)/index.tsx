@@ -16,12 +16,13 @@ import { indexDoses } from '@/domain/dose-identity';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDose, formatDuration, formatLongDate, formatTime } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
+import { useReminderHealth } from '@/notifications/reminders';
 import { AlertEntry } from '@/ui/alert-entry';
 import { RemindersOffBanner } from '@/ui/reminders-off-banner';
-import { FridgeChart, Highlight } from '@/ui/fridge-chart';
+import { FridgeChart } from '@/ui/fridge-chart';
 import { Icon, type IconName } from '@/ui/icon';
 import { ProfileFilter, profileLabel, type ProfileFilterValue } from '@/ui/profile-filter';
-import { AppText, Avatar, Button, EmptyState, Screen } from '@/ui/primitives';
+import { AppText, Avatar, Button, EmptyState, Highlight, Notice, Screen, ScreenTitle } from '@/ui/primitives';
 
 const PERIOD_ICON: Record<DayPeriod, IconName> = { Madrugada: 'night', Manhã: 'dawn', Tarde: 'morning', Noite: 'night' };
 
@@ -35,6 +36,7 @@ export default function TodayScreen() {
   const tolerance = useLateTolerance();
   const alertCount = countBeyondToday(useAlerts(now));
   const [filter, setFilter] = useState<ProfileFilterValue>('all');
+  const reminderHealth = useReminderHealth();
 
   const [dayStart, dayEnd] = useMemo(() => {
     const start = parseLocalDate(dayKey);
@@ -59,41 +61,44 @@ export default function TodayScreen() {
     .sort((a, b) => a.info.dueAt.getTime() - b.info.dueAt.getTime())[0];
   const day = summarizeDay(doses.map((d) => d.info.state));
 
-  const header = (
-    <View style={styles.header}>
-      <AppText variant="smallStrong" color="textSecondary">
-        {formatLongDate(now)}
-      </AppText>
-      {meds.length ? (
-        <>
-          {next ? (
-            <View style={styles.headline} accessible accessibilityRole="header" accessibilityLabel={`Próxima dose às ${formatTime(next.info.dueAt)}`}>
-              <AppText variant="display">Próxima às </AppText>
-              <Highlight>
-                <AppText variant="display" style={{ fontVariant: ['tabular-nums'] }}>
-                  {formatTime(next.info.dueAt)}
-                </AppText>
-              </Highlight>
-            </View>
-          ) : (
-            <AppText variant="display" accessibilityRole="header">
-              {day.late ? `${day.late} dose${day.late === 1 ? '' : 's'} atrasada${day.late === 1 ? '' : 's'}` : 'Tudo certo por hoje'}
-            </AppText>
-          )}
-          <View style={styles.summary}>
-            <AppText color="textSecondary">
-              {day.total ? `${day.taken} de ${day.total} dose${day.total === 1 ? '' : 's'} tomada${day.total === 1 ? '' : 's'}` : 'Nenhuma dose hoje'}
-            </AppText>
-            {day.late && next ? (
-              <AppText variant="bodyStrong" color="danger">
-                · {day.late} atrasada{day.late === 1 ? '' : 's'}
-              </AppText>
-            ) : null}
-          </View>
-          <DayTicks states={doses.map((d) => d.info.state)} />
-        </>
-      ) : null}
+  // Um título só (ScreenTitle): a data como eyebrow, a próxima dose em letra grande com o marca-texto.
+  const headline = !meds.length ? null : next ? (
+    <View style={styles.headline} accessible accessibilityRole="header" accessibilityLabel={`Próxima dose às ${formatTime(next.info.dueAt)}`}>
+      <AppText variant="display">Próxima às </AppText>
+      <Highlight>
+        <AppText variant="display" style={{ fontVariant: ['tabular-nums'] }}>
+          {formatTime(next.info.dueAt)}
+        </AppText>
+      </Highlight>
     </View>
+  ) : (
+    <AppText variant="display" accessibilityRole="header">
+      {day.late ? `${day.late} dose${day.late === 1 ? '' : 's'} atrasada${day.late === 1 ? '' : 's'}` : 'Tudo certo por hoje'}
+    </AppText>
+  );
+
+  const header = (
+    <ScreenTitle
+      eyebrow={formatLongDate(now)}
+      title={headline}
+      subtitle={
+        meds.length ? (
+          <View style={{ gap: Spacing.one }}>
+            <View style={styles.summary}>
+              <AppText color="textSecondary">
+                {day.total ? `${day.taken} de ${day.total} dose${day.total === 1 ? '' : 's'} tomada${day.total === 1 ? '' : 's'}` : 'Nenhuma dose hoje'}
+              </AppText>
+              {day.late && next ? (
+                <AppText variant="bodyStrong" color="danger">
+                  · {day.late} atrasada{day.late === 1 ? '' : 's'}
+                </AppText>
+              ) : null}
+            </View>
+            <DayTicks states={doses.map((d) => d.info.state)} />
+          </View>
+        ) : undefined
+      }
+    />
   );
 
   if (!meds.length) {
@@ -132,6 +137,14 @@ export default function TodayScreen() {
       <View style={{ marginBottom: Spacing.three, gap: Spacing.two }}>
         <AlertEntry count={alertCount} />
         <RemindersOffBanner />
+        {reminderHealth.failed > 0 ? (
+          <Notice
+            icon="alarm"
+            tone="warn"
+            title={`${reminderHealth.failed} lembrete${reminderHealth.failed === 1 ? '' : 's'} não ${reminderHealth.failed === 1 ? 'foi agendado' : 'foram agendados'}`}
+            text="O celular recusou. O CareClock tenta de novo sozinho; até lá, confira os horários aqui."
+          />
+        ) : null}
       </View>
       <ProfileFilter profiles={profiles} value={filter} onChange={setFilter} />
       {doses.length === 0 ? (
@@ -149,7 +162,7 @@ export default function TodayScreen() {
           </View>
           <View style={{ gap: Spacing.two }}>
             {items.map((dose) => (
-              <DoseRow key={dose.key} dose={dose} isNext={dose.key === next?.key} />
+              <DoseRow key={dose.key} dose={dose} isNext={dose.key === next?.key} now={now} />
             ))}
           </View>
         </View>
@@ -175,7 +188,7 @@ function DayTicks({ states }: { states: DoseState[] }) {
   );
 }
 
-function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
+function DoseRow({ dose, isNext, now }: { dose: DoseItem; isNext: boolean; now: Date }) {
   const theme = useTheme();
   const time = formatTime(dose.at);
   const who = profileLabel(dose.profile);
@@ -196,6 +209,9 @@ function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
 
   const openSheet = () =>
     router.push({ pathname: '/dose', params: { med: String(dose.med.id), at: String(dose.at.getTime()) } });
+  // "Tomei" de um toque só quando a hora prevista já chegou (A7). Antes disso, abre a folha,
+  // que mostra o horário previsto e ainda permite registrar adiantado.
+  const quickTake = dose.at.getTime() <= now.getTime();
 
   return (
     <Pressable
@@ -205,12 +221,8 @@ function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
       onPress={openSheet}
       style={({ pressed }) => [
         styles.dose,
-        {
-          backgroundColor: theme.surface,
-          borderColor: state === 'LATE' ? theme.danger : isNext ? theme.text : theme.border,
-          borderWidth: isNext || state === 'LATE' ? 1.5 : StyleSheet.hairlineWidth,
-          opacity: resolved ? 0.62 : 1,
-        },
+        // Cartão padrão (papel, borda fina): o destaque da próxima dose vem do marca-texto e do botão, não da borda.
+        { backgroundColor: theme.surface, borderColor: theme.border, opacity: resolved ? 0.62 : 1 },
         pressed && styles.pressed,
       ]}>
       <View style={styles.doseTime}>
@@ -245,10 +257,13 @@ function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
         <Button
           title="Tomei"
           compact
-          variant={state === 'UPCOMING' || state === 'SNOOZED' ? 'secondary' : 'primary'}
-          accessibilityLabel={`Tomei ${name}`}
+          // Já é hora (ou passou): "Tomei" é a ação principal, verde cheio. Antes da hora, fica discreto.
+          variant={quickTake && state !== 'SNOOZED' ? 'primary' : 'secondary'}
+          accessibilityLabel={quickTake ? `Tomei ${name}` : `Registrar ${name} antes do horário`}
+          accessibilityHint={quickTake ? undefined : 'Abre as opções da dose'}
           onPress={() => {
-            takeDose(dose.med.id, dose.at);
+            // Se outra pessoa registrou agora há pouco, não grava por cima: a folha mostra quem foi (A1).
+            if (!quickTake || takeDose(dose.med.id, dose.at) === 'alreadyRecorded') return openSheet();
             successBuzz();
           }}
         />
@@ -258,7 +273,6 @@ function DoseRow({ dose, isNext }: { dose: DoseItem; isNext: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  header: { marginTop: Spacing.two, marginBottom: Spacing.three, gap: Spacing.one },
   headline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   ticks: { flexDirection: 'row', gap: 4, marginTop: Spacing.two },
@@ -274,6 +288,8 @@ const styles = StyleSheet.create({
     paddingLeft: Spacing.three,
     paddingRight: 12,
     minHeight: 72,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 1,
     shadowColor: '#5A4630',
     shadowOpacity: 0.06,
     shadowRadius: 6,

@@ -1,25 +1,12 @@
-import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import { Icon } from './icon';
-import { AppText } from './primitives';
+import { AppText, Highlight } from './primitives';
 
-/**
- * Traço de marca-texto atrás de um texto curto (ex.: o horário da próxima dose).
- * É a assinatura visual do app: amarelo só para "o que importa agora".
- */
-export function Highlight({ children, active = true }: { children: ReactNode; active?: boolean }) {
-  const theme = useTheme();
-  return (
-    <View style={styles.highlightWrap}>
-      {active ? <View pointerEvents="none" style={[styles.highlight, { backgroundColor: theme.highlight }]} /> : null}
-      {children}
-    </View>
-  );
-}
+export { Highlight } from './primitives';
 
 export type ChartLine = { time: string; text?: string; done?: boolean; next?: boolean };
 
@@ -63,16 +50,6 @@ export function FridgeChart({ title, lines, style }: { title: string; lines: Cha
 }
 
 const styles = StyleSheet.create({
-  highlightWrap: { alignSelf: 'flex-start' },
-  highlight: {
-    position: 'absolute',
-    left: -5,
-    right: -5,
-    top: '38%',
-    bottom: -1,
-    borderRadius: 3,
-    transform: [{ rotate: '-2deg' }],
-  },
   sheet: {
     borderRadius: Radius.md,
     borderCurve: 'continuous',

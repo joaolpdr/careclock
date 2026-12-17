@@ -2,10 +2,11 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { useAccount } from '@/account';
+import { CLEANUP_KEY, useAccount } from '@/account';
 import { ProfileColors, Spacing } from '@/constants/theme';
 import { db, repositories } from '@/db/client';
 import { SettingKeys } from '@/db/repositories/settings';
+import { useSettingValue } from '@/data/hooks';
 import { FridgeChart } from '@/ui/fridge-chart';
 import { Icon, type IconName } from '@/ui/icon';
 import { AppText, Button, Checkbox, Field, LinkButton, Notice, Screen, TextField } from '@/ui/primitives';
@@ -32,6 +33,8 @@ export default function WelcomeScreen() {
   const account = useAccount();
   const signedIn = account.status === 'signed_in' ? account : null;
   const downloading = signedIn?.sync.state === 'syncing';
+  // Saída anterior em que fotos ou lembretes não puderam ser apagados: o app tenta de novo a cada abertura.
+  const cleanupPending = useSettingValue(CLEANUP_KEY);
 
   /** "Já tenho conta": vale o mesmo consentimento; o onboarding termina sozinho quando o titular chega da conta. */
   const openAccount = () => {
@@ -63,6 +66,11 @@ export default function WelcomeScreen() {
       edges={['top', 'bottom', 'left', 'right']}
       footer={
         <>
+          {!name.trim() || !consent ? (
+            <AppText variant="small" color="textSecondary" style={styles.center} accessibilityLiveRegion="polite">
+              {!name.trim() ? 'Digite seu nome para começar' : 'Marque a autorização para começar'}
+            </AppText>
+          ) : null}
           <Button title="Começar" disabled={!consent || !name.trim()} onPress={start} />
           <AppText variant="small" color="textSecondary" style={styles.center}>
             Você pode retirar o consentimento em Ajustes. O CareClock não substitui orientação médica.
@@ -118,6 +126,15 @@ export default function WelcomeScreen() {
           </AppText>
         </Checkbox>
       </View>
+
+      {cleanupPending ? (
+        <Notice
+          icon="warning"
+          tone="warn"
+          title="Ainda falta apagar alguns arquivos"
+          text="Os dados da conta anterior saíram do app, mas algumas fotos de receitas ou lembretes ainda não. O app tenta de novo sempre que abrir."
+        />
+      ) : null}
 
       {signedIn ? (
         <Notice

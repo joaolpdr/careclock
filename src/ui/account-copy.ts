@@ -10,6 +10,7 @@ const ERROR_TEXT: Record<AccountErrorCode, string> = {
   too_many_attempts: 'Foram muitas tentativas. Espere alguns minutos e tente de novo.',
   offline: 'Sem internet agora. Confira a conexão e tente de novo.',
   consent_required: 'Para enviar os dados, marque a autorização acima.',
+  unsent_changed: 'Uma alteração nova entrou enquanto você decidia. Confira de novo antes de sair.',
   unknown: 'Algo deu errado. Tente de novo daqui a pouco.',
 };
 
@@ -27,7 +28,8 @@ export const changes = (n: number) => plural(n, 'alteração', 'alterações');
 export function syncStatusText(sync: SyncStatus): { text: string; tone: 'brand' | 'textSecondary' | 'warn' | 'danger' } {
   switch (sync.state) {
     case 'signed_out':
-      return { text: 'Entre de novo para continuar enviando', tone: 'danger' };
+      // Em Ajustes, o título da linha já diz "Entre de novo": aqui vai o efeito, sem repetir.
+      return { text: 'Os envios estão parados', tone: 'danger' };
     case 'syncing':
       return { text: 'Enviando…', tone: 'textSecondary' };
     case 'offline':

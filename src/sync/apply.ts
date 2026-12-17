@@ -106,7 +106,7 @@ export function applyPage(db: AppDatabase, patientUid: string, after: number, pa
         version: p.version,
       })),
     );
-    saveDoses(tx, page.dose_records, medicationId);
+    saveDoses(tx, page.dose_records, medicationId, state.memberUid);
     upsert(
       tx,
       doseConflicts,
@@ -206,7 +206,8 @@ function saveMedications(tx: AppDatabase, profileId: number, page: ChangesPage):
   );
 }
 
-function saveDoses(tx: AppDatabase, doses: RemoteDose[], medicationId: (uid: string) => number): void {
+/** `me`: membro deste aparelho no paciente. Registro local sem `recordedByMember` foi feito por ele. */
+function saveDoses(tx: AppDatabase, doses: RemoteDose[], medicationId: (uid: string) => number, me: string | null): void {
   if (!doses.length) return;
   const rows = doses.map((d) => ({
     uid: d.id,
@@ -225,8 +226,12 @@ function saveDoses(tx: AppDatabase, doses: RemoteDose[], medicationId: (uid: str
     version: d.version,
   }));
   // Uma lista em JSON no lugar de um comando por dose: a primeira carga pode ter dezenas de milhares.
-  const incoming = JSON.stringify(rows.map((r) => [r.medicationId, r.doseKey, r.scheduledAt.getTime(), r.uid]));
+  const incoming = JSON.stringify(rows.map((r) => [r.medicationId, r.doseKey, r.scheduledAt.getTime(), r.uid, r.recordedByMember]));
   const value = (i: number) => sql.raw(`json_extract(r.value, '$[${i}]')`);
+  // Outra pessoa refez o registro (mesmo `uid`, outro autor): o perfil local que registrou antes não é mais o autor.
+  tx.run(sql`update dose_logs set recorded_by_profile_id = null where id in (
+    select d.id from json_each(${incoming}) r cross join dose_logs d
+      where d.uid = ${value(3)} and d.recorded_by_profile_id is not null and coalesce(d.recorded_by_member, ${me}) is not ${value(4)})`);
   // Outro registro da mesma dose já está morto no servidor. `cross join` fixa a ordem: cada item busca pelo índice.
   tx.run(sql`delete from dose_logs where id in (
     select d.id from json_each(${incoming}) r cross join dose_logs d

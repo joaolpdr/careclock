@@ -46,10 +46,23 @@
 - O plano traz as contagens para a tela: perfis e remédios locais, pacientes da conta.
 - Mesma conta depois de a sessão vencer: plano `upload` sem aceite, que só continua de onde parou (nada é apagado nem reenviado).
 - `replace` mantém as preferências do aparelho (consentimento LGPD, tolerância); sair apaga também elas.
+- `replace` apaga o banco e grava a conta nova **numa só transação**: se algo falhar, o celular continua como estava.
+  Fotos e lembretes saem só depois (ver "Limpeza que falhou", item 5).
+- Confirmar duas vezes seguidas (toque duplo) roda uma vez só. Falha ao confirmar: os gatilhos voltam como estavam.
 
 ### 4. Com a conta aberta
 
-- Todo perfil criado neste celular passa a sincronizar na hora (`startSync`), o titular com `p_is_self`.
+- Todo perfil deste celular sem `sync_patients`, com o aceite conhecido, passa a sincronizar (`startSync`), o titular com `p_is_self`.
+  A varredura roda quando um perfil é criado, ao confirmar o login e ao fim de cada ciclo; então um perfil criado durante a
+  confirmação, ou cujo início falhou, entra depois. Exceções:
+  - Criação recusada pelo servidor (evento `rejected` de `create_patient`): não tenta de novo até a pessoa dispensar o aviso.
+  - **Nunca um segundo "eu":** o titular local só sobe depois de um ciclo ler a lista da conta. Se a conta já tem um "eu"
+    (`sync_patients.is_self`), o titular local fica só neste celular, com o aviso `not_started` (`self_exists`). O "eu" baixado
+    continua dependente (regra de `becomeOwner`). Assim nada se duplica nem se apaga; a pessoa decide depois.
+  - Dado que o servidor recusaria (ex.: nome longo): aviso `not_started` (`invalid_data`, com o motivo), e tenta de novo no próximo ciclo.
+- Nome com que a pessoa aparece para os outros cuidadores: o do titular; sem titular com nome, "Cuidador". **Nunca o e-mail.**
+- Nenhum ciclo roda antes de `start` conferir que a sessão guardada é da conta deste celular (ou de um login confirmado agora).
+- Ciclo que falha por um erro inesperado: estado `error` (nunca "Enviando…" preso); o próximo gatilho roda normalmente.
 - Gatilhos do ciclo, nunca dois ao mesmo tempo (um pedido durante o ciclo marca "de novo" e roda um só depois):
   abrir o app e voltar ao primeiro plano; 2 s depois de uma gravação local que entrou na fila; aviso em tempo real
   (`patient:<id>`, evento `changed`) com versão maior que o `cursor`; a cada 5 min com o app aberto.
@@ -59,10 +72,19 @@
 
 ### 5. Ao sair
 
-1. `prepareSignOut()` tenta um ciclo e devolve `{unsent}` (operações na fila depois dele).
-2. A tela confirma; com `unsent > 0`, diz quantas alterações serão perdidas.
-3. `signOut()`: cancela os lembretes agendados, apaga as fotos de receitas, esvazia todas as tabelas do banco local
-   (menos `__drizzle_migrations`), avisa o servidor (sem esperar resposta) e apaga a sessão. O app volta às boas-vindas.
+1. `prepareSignOut()` tenta um ciclo e devolve `{unsent, offline}` (operações na fila depois dele; sem internet agora).
+   A folha espera no máximo 8 s; depois mostra "Não deu para conferir os envios". O número acompanha a fila enquanto a folha está aberta.
+2. A tela confirma; com `unsent > 0`, diz quantas alterações serão perdidas. Com `offline`, avisa que o servidor só fica sabendo depois.
+3. `signOut()` → `{cleaned, serverSignedOut}`. Toque duplo roda uma vez só.
+   - Se entrou operação nova na fila depois da conferência (ex.: "Tomei" na notificação), recusa com `unsent_changed`: nada é apagado e a folha confere de novo.
+   - Esvazia o banco local numa transação (menos `__drizzle_migrations`), depois cancela os lembretes e apaga as fotos.
+   - Encerra a sessão no servidor: o cliente renova o token vencido antes. Sem internet, a sessão sai do celular na hora e só a
+     renovação fica guardada no chaveiro (`careclock.saida`), para encerrar no servidor na próxima abertura ou volta ao app com internet.
+     Ela não dá acesso a nada além disso e some assim que o servidor confirma (ou recusa a renovação).
+   - Falha antes de apagar: os gatilhos (timer, tempo real, gravação) voltam.
+4. **Limpeza que falhou** (fotos ou lembretes, ao sair ou no `replace`): fica marcada em `app_settings` (`account_cleanup_pending`)
+   e é tentada de novo ao abrir o app. Só apaga fotos que nenhuma receita usa; lembretes só são cancelados se não houver remédio
+   (com remédios, a agenda já se acerta sozinha). As boas-vindas avisam enquanto falta algo.
 
 ### 6. Sessão e chaves
 
@@ -92,11 +114,11 @@ verifyCode(email: string, code: string): Promise<LoginPlan>
 confirmLogin(options: { consent: boolean }): Promise<void> // consent obrigatório se plan.needsConsent
 cancelLogin(): Promise<void>
 syncNow(): void
-prepareSignOut(): Promise<{ unsent: number }>
-signOut(): Promise<void>
+prepareSignOut(): Promise<{ unsent: number; offline: boolean }>
+signOut(): Promise<{ cleaned: boolean; serverSignedOut: boolean }> // recusa com unsent_changed
 ```
 
-Erros: `AccountError` com `code` em `invalid_email`, `wrong_code`, `expired_code`, `too_many_attempts`, `offline`, `consent_required`, `unknown`.
+Erros: `AccountError` com `code` em `invalid_email`, `wrong_code`, `expired_code`, `too_many_attempts`, `offline`, `consent_required`, `unsent_changed`, `unknown`.
 A tela traduz cada código; a mensagem técnica nunca aparece.
 
 ## Telas
@@ -107,6 +129,9 @@ A tela traduz cada código; a mensagem técnica nunca aparece.
   Sem botões de Apple e Google por enquanto.
 - **Boas-vindas:** depois do consentimento atual, "Já tenho conta" leva à tela da conta.
 - **Sair:** folha de confirmação com o que será apagado e, se houver, quantas alterações não foram enviadas.
+- **Atenção:** os avisos de `sync_events` aparecem numa seção própria ("Conta e outros celulares"), cada um com "Entendi, dispensar"
+  (apaga o aviso). Contam no número de avisos da tela Hoje. Textos por tipo em `src/ui/sync-notice-copy.ts`.
+- **Abertura:** a tela de abertura só sai quando já se sabe se o onboarding terminou (`useOnboardingState().ready`).
 
 ## Fica para depois
 

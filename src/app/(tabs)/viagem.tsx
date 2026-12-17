@@ -7,7 +7,7 @@ import { useNow, useTrips } from '@/data/hooks';
 import { buildTripView, splitTrips } from '@/data/trip-view';
 import { todayLocal } from '@/lib/format';
 import { Icon } from '@/ui/icon';
-import { AppText, Button, EmptyState, Screen, SectionTitle } from '@/ui/primitives';
+import { AppText, Button, EmptyState, Screen, ScreenTitle, SectionTitle } from '@/ui/primitives';
 import { TripCard } from '@/ui/trip-card';
 import { useTripSources } from '@/ui/trip-sources';
 
@@ -35,9 +35,7 @@ export default function TripsScreen() {
 
   return (
     <Screen>
-      <AppText variant="title" accessibilityRole="header" style={styles.title}>
-        Viagens
-      </AppText>
+      <ScreenTitle title="Viagens" />
 
       {trips.length === 0 ? (
         <EmptyState
@@ -51,8 +49,9 @@ export default function TripsScreen() {
           <SectionTitle title="Próximas" />
           {next.length ? (
             <View style={styles.list}>
-              {next.map((view) => (
-                <TripCard key={view.trip.id} view={view} today={today} />
+              {next.map((view, i) => (
+                // Marca-texto na data de ida da próxima viagem (docs/DESIGN.md, item 2): uma por tela.
+                <TripCard key={view.trip.id} view={view} today={today} highlightDeparture={i === 0 && view.phase === 'UPCOMING'} />
               ))}
             </View>
           ) : (
@@ -77,6 +76,5 @@ export default function TripsScreen() {
 }
 
 const styles = StyleSheet.create({
-  title: { marginTop: Spacing.two },
   list: { gap: 10 },
 });

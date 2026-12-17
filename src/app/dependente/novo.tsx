@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { ProfileColors } from '@/constants/theme';
+import { ProfileColors, Spacing } from '@/constants/theme';
 import { useProfiles } from '@/data/hooks';
 import { repositories } from '@/db/client';
 import { parseDateBR } from '@/lib/format';
 import { DependentForm, type DependentFormValue } from '@/ui/dependent-form';
-import { AppText, Button, Screen } from '@/ui/primitives';
+import { AppText, Button, Screen, ScreenTitle } from '@/ui/primitives';
 
 /** T12 — Novo dependente (US-02). */
 export default function NewDependentScreen() {
@@ -34,11 +34,23 @@ export default function NewDependentScreen() {
     router.replace({ pathname: '/dependente/adicionado', params: { id: String(created.id) } });
   };
 
+  const missingName = !value.name.trim();
   return (
-    <Screen edges={['left', 'right', 'bottom']} footer={<Button title="Adicionar" onPress={save} />}>
-      <AppText color="textSecondary" style={{ marginTop: 12 }}>
-        Alguém que você ajuda com os remédios.
-      </AppText>
+    <Screen
+      edges={['left', 'right', 'bottom']}
+      // Folga no fim da rolagem: a ajuda da cor não pode ficar atrás do botão do rodapé.
+      contentStyle={{ paddingBottom: Spacing.six }}
+      footer={
+        <>
+          {missingName ? (
+            <AppText variant="small" color="textSecondary" style={{ textAlign: 'center' }}>
+              Digite o nome para continuar
+            </AppText>
+          ) : null}
+          <Button title="Adicionar" disabled={missingName} onPress={save} />
+        </>
+      }>
+      <ScreenTitle title="Novo dependente" subtitle="Alguém que você ajuda com os remédios." />
       <DependentForm value={value} onChange={setValue} errors={errors} />
     </Screen>
   );

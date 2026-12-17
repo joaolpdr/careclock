@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { db } from '@/db/client';
 import { DEFAULT_LATE_TOLERANCE_MINUTES } from '@/domain/dose-state';
 import { SettingKeys } from '@/db/repositories/settings';
-import { appSettings, doseLogs, doseSnoozes, medications, prescriptions, profiles, tripPacked, tripProfiles, trips } from '@/db/schema';
+import { appSettings, doseLogs, doseSnoozes, medications, prescriptions, profiles, syncEvents, tripPacked, tripProfiles, trips } from '@/db/schema';
 
 import { mergeDoseRecords, type DoseRecord } from './dose-records';
 
@@ -42,13 +42,41 @@ export function usePrescriptions() {
   ).data;
 }
 
-/** Onboarding concluído = existe titular e o consentimento LGPD foi dado. */
+/**
+ * Onboarding concluído = existe titular e o consentimento LGPD foi dado.
+ * `ready`: as duas consultas já responderam. Antes disso `done` é falso só porque nada chegou ainda.
+ */
 export function useOnboardingState() {
-  const owners = useLiveQuery(db.select().from(profiles).where(eq(profiles.isOwner, true))).data;
-  const consent = useLiveQuery(
-    db.select().from(appSettings).where(eq(appSettings.key, SettingKeys.healthDataConsentAt)),
-  ).data;
-  return { owner: owners[0], consentAt: consent[0]?.value, done: owners.length > 0 && consent.length > 0 };
+  const owners = useLiveQuery(db.select().from(profiles).where(eq(profiles.isOwner, true)));
+  const consent = useLiveQuery(db.select().from(appSettings).where(eq(appSettings.key, SettingKeys.healthDataConsentAt)));
+  return {
+    owner: owners.data[0],
+    consentAt: consent.data[0]?.value,
+    done: owners.data.length > 0 && consent.data.length > 0,
+    ready: owners.updatedAt !== undefined && consent.updatedAt !== undefined,
+  };
+}
+
+/** O mesmo `done`, lido do banco agora (para decidir na hora de fechar uma tela, sem estado velho). */
+export function isOnboardingDone(): boolean {
+  const owner = db.select({ id: profiles.id }).from(profiles).where(eq(profiles.isOwner, true)).get();
+  const consent = db.select({ key: appSettings.key }).from(appSettings).where(eq(appSettings.key, SettingKeys.healthDataConsentAt)).get();
+  return !!owner && !!consent;
+}
+
+/** `uid` e nome de todos os remédios, inclusive os encerrados (os avisos podem falar deles). */
+export function useMedicationNames() {
+  return useLiveQuery(db.select({ uid: medications.uid, name: medications.name }).from(medications)).data;
+}
+
+/** Avisos da sincronização (tela Atenção), do mais novo ao mais antigo. */
+export function useSyncEvents() {
+  return useLiveQuery(db.select().from(syncEvents).orderBy(desc(syncEvents.id))).data;
+}
+
+/** Valor de uma preferência qualquer do aparelho (chave livre). */
+export function useSettingValue(key: string): string | undefined {
+  return useLiveQuery(db.select().from(appSettings).where(eq(appSettings.key, key)), [key]).data[0]?.value;
 }
 
 /** Registros e adiamentos de dose com horário previsto em `[from, to)`. Passe datas estáveis (ex.: início do dia). */

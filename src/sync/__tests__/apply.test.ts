@@ -40,7 +40,7 @@ describe('applyPage', () => {
     const db = await createTestDatabase();
     db.insert(syncPatients).values({ patientUid: PATIENT, memberUid: ME, role: 'CAREGIVER' }).run();
     const full = page({
-      members: [{ id: ME, patient_id: PATIENT, version: 1, user_id: 'u', role: 'PRINCIPAL', display_name: 'João', joined_at: AT, removed_at: null }],
+      members: [{ id: ME, patient_id: PATIENT, version: 1, role: 'PRINCIPAL', display_name: 'João', joined_at: AT, removed_at: null }],
       medications: [remoteMed()],
       prescriptions: [remotePrescription('receita', { photo_path: `${PATIENT}/receita.jpg` })],
       dose_records: [remoteDose('a')],
@@ -61,6 +61,25 @@ describe('applyPage', () => {
       expect(db.select().from(doseConflicts).all()).toMatchObject([{ uid: 'segundo', doseLogUid: 'a' }]);
       expect(cursorOf(db)).toBe(10);
     }
+  });
+
+  it('dose refeita por outra pessoa deixa de ser "por você"', async () => {
+    const { db, medicationId } = await syncedDatabase();
+    localDose(db, medicationId, { uid: 'minha', recordedByProfileId: 1, recordedByMember: ME });
+    localDose(db, medicationId, { uid: 'sem-membro', doseKey: '2026-12-11T08:00', scheduledAt: new Date('2026-12-11T11:00:00Z'), recordedByProfileId: 1 });
+    localDose(db, medicationId, { uid: 'refeita', doseKey: '2026-12-11T20:00', scheduledAt: new Date('2026-12-11T23:00:00Z'), recordedByProfileId: 1, recordedByMember: ME });
+    applyPage(db, PATIENT, 10, page({
+      dose_records: [
+        remoteDose('minha'),
+        remoteDose('sem-membro', { dose_key: '2026-12-11T08:00', scheduled_at: '2026-12-11T11:00:00Z' }),
+        remoteDose('refeita', { dose_key: '2026-12-11T20:00', scheduled_at: '2026-12-11T23:00:00Z', recorded_by: 'outro-membro' }),
+      ],
+    }));
+    expect(doses(db).map((d) => [d.uid, d.recordedByMember, d.recordedByProfileId])).toEqual([
+      ['minha', ME, 1],
+      ['refeita', 'outro-membro', null],
+      ['sem-membro', ME, 1],
+    ]);
   });
 
   it('deixa o estoque desconhecido até chegar um movimento', async () => {

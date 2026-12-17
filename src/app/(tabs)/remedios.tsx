@@ -8,7 +8,7 @@ import { buildMedicationView, latestPrescriptionByMedication } from '@/data/medi
 import { MedicationCard } from '@/ui/medication-card';
 import { ProfileFilter, type ProfileFilterValue } from '@/ui/profile-filter';
 import { Icon } from '@/ui/icon';
-import { AppText, Button, EmptyState, LinkButton, Screen, SectionTitle } from '@/ui/primitives';
+import { Button, EmptyState, LinkButton, Screen, ScreenTitle, SectionTitle } from '@/ui/primitives';
 
 /** T2 / T20 — Remédios por pessoa (US-04, US-08, US-24). */
 export default function MedicationsScreen() {
@@ -34,9 +34,7 @@ export default function MedicationsScreen() {
 
   return (
     <Screen edges={['top', 'left', 'right']}>
-      <AppText variant="title" accessibilityRole="header" style={styles.title}>
-        Remédios
-      </AppText>
+      <ScreenTitle title="Remédios" />
       <ProfileFilter profiles={profiles} value={filter} onChange={setFilter} />
 
       {views.length === 0 ? (
@@ -84,6 +82,5 @@ export default function MedicationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  title: { marginTop: Spacing.two, marginBottom: Spacing.three },
   list: { gap: 10 },
 });

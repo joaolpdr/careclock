@@ -331,6 +331,17 @@ create trigger forget_self after update on public.members
   for each row when (new.removed_at is not null or new.role <> 'PRINCIPAL' or new.user_id is null)
   execute function private.forget_self();
 
+-- Quem sai do cuidado, por qualquer caminho, leva junto os convites que criou e que ainda estão abertos.
+create function private.revoke_invites_of_removed() returns trigger
+  language plpgsql security definer set search_path = '' as
+$$
+begin
+  update private.invites set revoked_at = now() where created_by = new.id and used_at is null and revoked_at is null;
+  return null;
+end $$;
+create trigger revoke_invites_of_removed after update on public.members
+  for each row when (old.removed_at is null and new.removed_at is not null) execute function private.revoke_invites_of_removed();
+
 create function private.queue_photo() returns trigger
   language plpgsql security definer set search_path = '' as
 $$
@@ -369,6 +380,11 @@ begin
   end loop;
 end $$;
 
+-- A conta de cada cuidador não sai pela API: os outros veem o nome e o papel, nunca o identificador da conta.
+-- Sem permissão nessa coluna, `select=*` em members é recusado; o app lê os membros por pull_changes.
+revoke select on public.members from authenticated;
+grant select (id, patient_id, role, display_name, joined_at, removed_at, version) on public.members to authenticated;
+
 -- Aviso em tempo real: diz só que algo mudou, nunca o quê -----------------------
 
 -- No fim da transação e só para a última versão: um lote com 100 operações gera um aviso, e não centenas.
@@ -403,16 +419,27 @@ $$
     and exists (select 1 from private.my_patient_ids() p where p::text = split_part(path, '/', 1))
 $$;
 
+-- Até 200 arquivos por paciente (cerca de 1 GB). Fotos de receitas excluídas contam até a limpeza da etapa 7.
 create function private.can_add_photo(path text) returns boolean
   language sql stable security definer set search_path = '' as
 $$
   select private.can_access_photo(path)
-    and (select count(*) from storage.objects o where o.bucket_id = 'prescriptions' and o.name like split_part(path, '/', 1) || '/%') < 1000
+    and (select count(*) from storage.objects o where o.bucket_id = 'prescriptions' and o.name like split_part(path, '/', 1) || '/%') < 200
 $$;
 
 create function private.photo_in_use(path text) returns boolean
   language sql stable security definer set search_path = '' as
 $$ select exists (select 1 from public.prescriptions where photo_path = path) $$;
+
+-- Foto ainda sem receita: só quem a enviou ou o principal apaga. Um convidado não some com o arquivo de outro.
+create function private.can_delete_photo(path text, uploader text) returns boolean
+  language sql stable security definer set search_path = '' as
+$$
+  select private.can_access_photo(path) and not private.photo_in_use(path)
+    and (uploader = (select auth.uid())::text
+      or exists (select 1 from public.members m where m.patient_id::text = split_part(path, '/', 1)
+                 and m.user_id = (select auth.uid()) and m.removed_at is null and m.role = 'PRINCIPAL'))
+$$;
 
 create function private.photo_is_deleted(path text) returns boolean
   language sql stable security definer set search_path = '' as
@@ -430,11 +457,11 @@ create policy photos_read on storage.objects for select to authenticated
 create policy photos_add on storage.objects for insert to authenticated
   with check (bucket_id = 'prescriptions' and storage.allow_any_operation(array['object.upload']) and private.can_add_photo(name));
 create policy photos_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'prescriptions' and private.can_access_photo(name) and not private.photo_in_use(name));
+  using (bucket_id = 'prescriptions' and private.can_delete_photo(name, owner_id));
 -- Sem política de update: ninguém substitui nem move um arquivo.
 
 grant execute on function private.my_patient_ids(), private.can_listen(text), private.can_access_photo(text),
-  private.can_add_photo(text), private.photo_in_use(text), private.photo_is_deleted(text) to authenticated;
+  private.can_add_photo(text), private.can_delete_photo(text, text), private.photo_in_use(text), private.photo_is_deleted(text) to authenticated;
 
 -- Porteiro da API ---------------------------------------------------------------
 

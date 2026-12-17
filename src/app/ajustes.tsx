@@ -10,7 +10,7 @@ import { requestExactAlarms, requestPermission, useExactAlarms, useNotificationP
 import { catalog } from '@/catalog';
 import { syncNow, useAccount, type AccountState } from '@/account';
 import { syncStatusText } from '@/ui/account-copy';
-import { AppText, ListGroup, ListRow, Screen, Segmented, Stepper } from '@/ui/primitives';
+import { AppText, ListGroup, ListRow, Screen, ScreenTitle, Segmented, Stepper } from '@/ui/primitives';
 import { Icon } from '@/ui/icon';
 
 const TOLERANCES = ['15', '30', '60'] as const;
@@ -33,7 +33,8 @@ export default function SettingsScreen() {
   const signedIn = account.status === 'signed_in';
   return (
     <Screen edges={['left', 'right', 'bottom']}>
-      <AppText variant="eyebrow" color="textSecondary" style={{ marginTop: 20, marginBottom: Spacing.two }}>
+      <ScreenTitle title="Ajustes" />
+      <AppText variant="eyebrow" color="textSecondary" style={{ marginTop: Spacing.three, marginBottom: Spacing.two }}>
         Você
       </AppText>
       <ListGroup>
@@ -175,7 +176,7 @@ function AccountSection({ account }: { account: AccountState }) {
       </ListGroup>
       {expired ? (
         <AppText variant="small" color="textSecondary" style={{ marginTop: Spacing.two }}>
-          Por segurança, a conta pediu para você entrar de novo. Nada foi apagado: o que você mudou espera aqui até lá.
+          Por segurança, a conta pediu uma nova confirmação por e-mail. Nada foi apagado: o que você mudou espera neste celular.
         </AppText>
       ) : null}
     </>

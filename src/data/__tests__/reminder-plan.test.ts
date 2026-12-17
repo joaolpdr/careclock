@@ -2,7 +2,7 @@ import type { MedicationRow } from '@/db/schema';
 import { wallKey } from '@/domain/zone';
 
 import type { DoseRecord } from '../dose-records';
-import { planReminders, reminderId } from '../reminder-plan';
+import { planContinueNotice, planReminders, reminderId, resolvedReminderIds } from '../reminder-plan';
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m);
 
@@ -53,5 +53,51 @@ describe('planReminders', () => {
   it('respeita o limite de pendentes do sistema', () => {
     const hourly = med({ scheduleKind: 'INTERVAL', scheduleTimes: null, intervalHours: 1 });
     expect(planReminders([hourly], [], at(10, 9), { max: 5 })).toHaveLength(5);
+  });
+});
+
+describe('planContinueNotice (A4)', () => {
+  it('avisa 1 minuto depois do último lembrete quando a janela acaba antes das próximas doses', () => {
+    const plan = planReminders([med()], [], at(10, 9), { horizonHours: 24 });
+    expect(planContinueNotice([med()], [], plan, at(10, 9))).toEqual(at(11, 8, 1));
+  });
+
+  it('também quando o limite de pendentes corta o plano', () => {
+    const hourly = med({ scheduleKind: 'INTERVAL', scheduleTimes: null, intervalHours: 1 });
+    const plan = planReminders([hourly], [], at(10, 9), { max: 3 });
+    const last = plan[plan.length - 1].at;
+    expect(planContinueNotice([hourly], [], plan, at(10, 9))).toEqual(new Date(last.getTime() + 60_000));
+  });
+
+  it('não avisa quando o tratamento acaba dentro do plano', () => {
+    const short = med({ treatmentType: 'TEMPORARY', startsAt: at(10, 8), durationDays: 1 });
+    const plan = planReminders([short], [], at(10, 9));
+    expect(plan.length).toBeGreaterThan(0);
+    expect(planContinueNotice([short], [], plan, at(10, 9))).toBeNull();
+  });
+
+  it('não avisa sem remédios ativos', () => {
+    expect(planContinueNotice([med({ archived: true })], [], [], at(10, 9))).toBeNull();
+  });
+
+  it('sem lembretes no plano, avisa na hora da primeira dose que ficou de fora', () => {
+    expect(planContinueNotice([med()], [], [], at(10, 9))).toEqual(at(10, 20));
+  });
+});
+
+describe('resolvedReminderIds (A1)', () => {
+  const shown = (h: number) => ({ identifier: reminderId(1, at(10, h)), medicationId: 1, scheduledAt: at(10, h) });
+
+  it('aponta doses tomadas ou puladas, inclusive registradas em outro celular', () => {
+    const logs = [
+      log({ scheduledAt: at(10, 8), status: 'TAKEN', recordedByProfileId: 9 }),
+      log({ scheduledAt: at(10, 20), status: 'SNOOZED', snoozedUntil: at(10, 20, 15) }),
+    ];
+    expect(resolvedReminderIds([shown(8), shown(20)], [med()], logs)).toEqual([reminderId(1, at(10, 8))]);
+  });
+
+  it('não mexe em aviso de remédio que a lista ainda não trouxe', () => {
+    const logs = [log({ scheduledAt: at(10, 8), status: 'SKIPPED' })];
+    expect(resolvedReminderIds([shown(8)], [], logs)).toEqual([]);
   });
 });

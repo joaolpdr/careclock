@@ -152,6 +152,31 @@ describe('ciclo', () => {
   });
 });
 
+describe('revisão de 15/12', () => {
+  it('B1: erro inesperado vira "error" e o encadeamento não trava', async () => {
+    const { db, engine } = await setup();
+    const spy = jest.spyOn(db, 'select').mockImplementationOnce(() => {
+      throw new Error('banco fechado');
+    });
+    expect(await engine.sync()).toEqual({ status: 'partial', error: 'banco fechado' });
+    spy.mockRestore();
+    expect(await engine.sync()).toEqual({ status: 'ok' });
+  });
+
+  it('B8: lote recusado inteiro: reenvia uma a uma e só a culpada vira aviso', async () => {
+    const { db, net, engine } = await setup();
+    put(db, op.rename('a'), op.rename('ruim'), op.rename('c'));
+    net.onPush = (ops) => {
+      if (ops.some((o) => (o.args as { p_data?: { name?: string } }).p_data?.name === 'ruim')) throw new ServerError('invalid');
+      return ops.map(() => ({ status: 'ok' }));
+    };
+    expect(await engine.sync()).toEqual({ status: 'ok' });
+    expect(net.log).toEqual(['myPatients', 'push 3', 'push 1', 'push 1', 'push 1', 'pull 0']);
+    expect(queueOf(db)).toEqual([]);
+    expect(events(db)).toMatchObject([{ kind: 'rejected', payload: { error: 'invalid', operation: op.rename('ruim') } }]);
+  });
+});
+
 describe('enviar', () => {
   it('queda antes ou depois do envio: a operação fica, com a tentativa contada, e vai de novo como feita sem internet', async () => {
     const { db, net, engine } = await setup();
@@ -441,6 +466,11 @@ describe('fotos', () => {
     expect(await engine.sync()).toEqual({ status: 'ok' });
     expect(net.log).toEqual(['myPatients', `upload ${path('boa')}`, `upload ${path('recusada')}`, 'push 3', 'pull 10']);
     expect(net.pushed[0].map((o) => (o.args as { p_photo_path: string | null }).p_photo_path)).toEqual([path('boa'), null, null]);
+    // A pessoa fica sabendo das duas que não foram.
+    expect(events(db).map((e) => [e.kind, e.payload])).toEqual([
+      ['photo_not_sent', { prescription: 'perdida', medication: MED }],
+      ['photo_not_sent', { prescription: 'recusada', medication: MED }],
+    ]);
   });
 
   it('na primeira carga, a foto só sobe depois de o paciente existir', async () => {

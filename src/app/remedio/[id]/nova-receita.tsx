@@ -11,7 +11,7 @@ import { DEFAULT_VALIDITY_DAYS, prescriptionRenewal } from '@/domain/prescriptio
 import { formatDateBR, formatDayMonth, parseDateBR, PRESCRIPTION_LABEL, todayLocal } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
 import { Icon } from '@/ui/icon';
-import { AppText, Button, EmptyState, Field, Notice, Row, Screen, TextField } from '@/ui/primitives';
+import { AppText, Button, EmptyState, Field, Notice, Row, Screen, ScreenTitle, TextField } from '@/ui/primitives';
 
 /** Dez anos: acima disso é erro de digitação. */
 const MAX_VALIDITY_DAYS = 3650;
@@ -96,12 +96,11 @@ function NewPrescriptionForm({ med, current }: { med: MedicationRow; current: Pr
 
   return (
     <Screen edges={['left', 'right', 'bottom']} footer={<Button title="Salvar receita" loading={saving} onPress={save} />}>
-      <AppText variant="title" accessibilityRole="header">
-        {[med.name, med.strength].filter(Boolean).join(' ')}
-      </AppText>
-      <AppText color="textSecondary">
-        {PRESCRIPTION_LABEL[med.prescriptionType]}
-      </AppText>
+      <ScreenTitle
+        eyebrow="Nova receita"
+        title={[med.name, med.strength].filter(Boolean).join(' ')}
+        subtitle={PRESCRIPTION_LABEL[med.prescriptionType]}
+      />
 
       <Row style={{ alignItems: 'flex-start', marginTop: Spacing.one }}>
         <View style={{ flex: 1 }}>

@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useProfiles } from '@/data/hooks';
@@ -9,10 +8,10 @@ import { firstDoseAt } from '@/domain/first-dose';
 import { generateDoseTimes } from '@/domain/schedule';
 import type { DosageUnit } from '@/domain/types';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDose, formatTime, parseTimeInput } from '@/lib/format';
+import { formatDose, formatTime } from '@/lib/format';
 import { RegistrationHeader } from '@/ui/registration-header';
-import { Icon } from '@/ui/icon';
-import { AppText, Button, Card, Chip, ChipGroup, Field, Row, Screen, Segmented, Stepper, TextField } from '@/ui/primitives';
+import { AppText, Button, Card, Chip, ChipGroup, Field, Screen, Segmented, Stepper, TextField } from '@/ui/primitives';
+import { AddTimeButton, TimeField, TimePills } from '@/ui/time-picker';
 
 const STEP: Record<DosageUnit, number> = { comprimido: 0.5, capsula: 1, ml: 0.5, gota: 1, unidade: 1, aplicacao: 1 };
 const QUICK_TIMES = ['06:00', '08:00', '12:00', '14:00', '18:00', '20:00', '22:00'];
@@ -23,15 +22,9 @@ export default function DoseScreen() {
   const theme = useTheme();
   const { draft, update } = useMedicationDraft();
   const profile = useProfiles().find((p) => p.id === draft.profileId);
-  const [newTime, setNewTime] = useState('');
-  const [timeError, setTimeError] = useState<string | null>(null);
 
   const step = STEP[draft.unit];
-  const addTime = (raw: string) => {
-    const time = parseTimeInput(raw);
-    if (!time) return setTimeError('Use o formato 08:00');
-    setTimeError(null);
-    setNewTime('');
+  const addTime = (time: string) => {
     if (!draft.times.includes(time)) update({ times: [...draft.times, time].sort() });
   };
 
@@ -59,7 +52,16 @@ export default function DoseScreen() {
   return (
     <Screen
       edges={['left', 'right', 'bottom']}
-      footer={<Button title="Continuar" disabled={!valid} onPress={() => router.push('/cadastro/receita')} />}>
+      footer={
+        <>
+          {valid ? null : (
+            <AppText variant="small" color="textSecondary" style={{ textAlign: 'center' }}>
+              Escolha pelo menos um horário para continuar.
+            </AppText>
+          )}
+          <Button title="Continuar" disabled={!valid} onPress={() => router.push('/cadastro/receita')} />
+        </>
+      }>
       <RegistrationHeader
         step={2}
         title="Quanto e quando?"
@@ -89,26 +91,11 @@ export default function DoseScreen() {
 
       {draft.scheduleKind === 'FIXED_TIMES' ? (
         <View style={{ marginTop: 12 }}>
-          <View style={styles.times}>
-            {draft.times.map((t) => (
-              <Pressable
-                key={t}
-                onPress={() => update({ times: draft.times.filter((x) => x !== t) })}
-                accessibilityRole="button"
-                accessibilityLabel={`Remover horário ${t}`}
-                style={[styles.timePill, { backgroundColor: theme.brandSoft }]}>
-                <AppText variant="time" color="brandStrong" style={{ fontSize: 17 }}>
-                  {t}
-                </AppText>
-                <Icon name="close" size={12} color="brandStrong" />
-              </Pressable>
-            ))}
-          </View>
-          {draft.times.length === 0 ? (
-            <AppText variant="small" color="danger" style={{ marginTop: Spacing.two }}>
-              Escolha pelo menos um horário.
-            </AppText>
-          ) : null}
+          {draft.times.length ? (
+            <TimePills times={draft.times} onRemove={(t) => update({ times: draft.times.filter((x) => x !== t) })} />
+          ) : (
+            <AppText color="textSecondary">Nenhum horário ainda. Toque em um abaixo.</AppText>
+          )}
           <AppText variant="smallStrong" style={{ marginTop: Spacing.three, marginBottom: Spacing.two }}>
             Adicionar horário
           </AppText>
@@ -117,20 +104,7 @@ export default function DoseScreen() {
               <Chip key={t} label={t} onPress={() => addTime(t)} />
             ))}
           </ChipGroup>
-          <Row style={{ marginTop: Spacing.two, alignItems: 'flex-start' }}>
-            <View style={{ flex: 1 }}>
-              <TextField
-                value={newTime}
-                onChangeText={setNewTime}
-                placeholder="Outro: 07:30"
-                keyboardType="numbers-and-punctuation"
-                accessibilityLabel="Outro horário"
-                onSubmitEditing={() => addTime(newTime)}
-                error={timeError}
-              />
-            </View>
-            <Button title="Adicionar" variant="secondary" compact style={{ minHeight: 52 }} onPress={() => addTime(newTime)} />
-          </Row>
+          <AddTimeButton onAdd={addTime} />
         </View>
       ) : (
         <View style={{ marginTop: 12 }}>
@@ -143,15 +117,10 @@ export default function DoseScreen() {
             ))}
           </ChipGroup>
           <Field label="Horário de referência">
-            <TextField
+            <TimeField
               value={draft.firstDoseTime}
-              onChangeText={(v) => {
-                const t = parseTimeInput(v);
-                update({ firstDoseTime: t ?? v });
-              }}
-              keyboardType="numbers-and-punctuation"
+              onChange={(firstDoseTime) => update({ firstDoseTime })}
               accessibilityLabel="Horário de referência da primeira dose"
-              error={parseTimeInput(draft.firstDoseTime) ? null : 'Use o formato 08:00'}
             />
           </Field>
           {intervalPreview.length ? (

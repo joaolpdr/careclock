@@ -8,7 +8,13 @@ import { repositories } from '@/db/client';
 import { scheduleFromRow } from '@/db/mappers';
 import { formatDateBR, formatSchedule } from '@/lib/format';
 import { ProfileFilter } from '@/ui/profile-filter';
-import { AppText, Badge, Badges, Button, Card, EmptyState, Screen } from '@/ui/primitives';
+import { AppText, Badge, Badges, Button, Card, EmptyState, Screen, ScreenTitle } from '@/ui/primitives';
+
+/** "Ana tem 3 tratamentos encerrados." Com zero, quem fala é o estado vazio, sem número. */
+function endedSummary(count: number, profile: { isOwner: boolean; name: string } | undefined): string {
+  const who = !profile || profile.isOwner ? 'Você tem' : `${profile.name} tem`;
+  return `${who} ${count} ${count === 1 ? 'tratamento encerrado' : 'tratamentos encerrados'}.`;
+}
 
 /** T34 — Tratamentos encerrados de uma pessoa (US-13). */
 export default function EndedScreen() {
@@ -21,15 +27,18 @@ export default function EndedScreen() {
 
   return (
     <Screen edges={['left', 'right', 'bottom']}>
+      <ScreenTitle title="Tratamentos encerrados" />
       <ProfileFilter
         profiles={profiles}
         value={profileId}
         onChange={(v) => v !== 'all' && setProfileId(v)}
       />
-      <AppText color="textSecondary" style={{ marginTop: Spacing.three }}>
-        {profile?.isOwner ? 'Seus' : `De ${profile?.name ?? ''} ·`} tratamentos encerrados. O histórico de cada um fica guardado.
-      </AppText>
-      {meds.length === 0 ? <EmptyState icon="archive" title="Nada encerrado" text="Quando o médico suspender um remédio, encerre o tratamento na tela de edição." /> : null}
+      {meds.length ? (
+        <AppText color="textSecondary" style={{ marginTop: Spacing.three }}>
+          {endedSummary(meds.length, profile)} O histórico de cada um fica guardado.
+        </AppText>
+      ) : null}
+      {meds.length === 0 ? <EmptyState icon="archive" title={!profile || profile.isOwner ? 'Nenhum tratamento encerrado' : `${profile.name} não tem tratamentos encerrados`} text="Quando o médico suspender um remédio, encerre o tratamento na tela de edição." /> : null}
       <View style={{ gap: 10, marginTop: Spacing.three }}>
         {meds.map((m) => (
           <Card key={m.id} onPress={() => router.push(`/remedio/${m.id}`)}>

@@ -4,12 +4,12 @@ import { createTestDatabase } from '@/db/__tests__/test-db';
 import { createMedicationRepository } from '@/db/repositories/medications';
 import { createProfileRepository } from '@/db/repositories/profiles';
 import { createSettingsRepository, SettingKeys } from '@/db/repositories/settings';
-import { account, outbox, profiles, syncPatients } from '@/db/schema';
+import { account, appSettings, outbox, profiles, syncEvents, syncPatients } from '@/db/schema';
 import type { AppDatabase } from '@/db/types';
 import { FakePhotos, FakeTransport, PATIENT, page, summary } from '@/sync/__tests__/fakes';
 import { OfflineError, SignedOutError, type Operation } from '@/sync/types';
 
-import { readAccount } from '../local-data';
+import { CLEANUP_KEY, memberName, readAccount, readPendingCleanup } from '../local-data';
 import type { AuthPort, AuthUser, DeviceCleanup } from '../ports';
 import { createAccountService, LOCAL_WRITE_DELAY_MS, PERIODIC_MS, RETRY_DELAYS_MS, type AccountService } from '../service';
 import { AccountError, CONSENT_VERSION } from '../types';
@@ -46,9 +46,16 @@ class FakeAuth implements AuthPort {
     if (this.consentOffline) throw new AccountError('offline');
     this.consents.push(version);
   }
+  online = true;
+  pendingSignOut = false;
   async signOut() {
     this.stored = null;
     this.signOuts += 1;
+    if (!this.online) this.pendingSignOut = true;
+    return { serverSignedOut: this.online };
+  }
+  async finishSignOut() {
+    if (this.online) this.pendingSignOut = false;
   }
   listen(uid: string, onChanged: (version: number) => void) {
     this.channels.set(uid, onChanged);
@@ -64,8 +71,12 @@ class FakeDevice implements DeviceCleanup {
   async cancelReminders() {
     this.calls.push('lembretes');
   }
-  async deleteAllPhotos() {
+  failPhotos = false;
+  inUse: string[][] = [];
+  async deletePhotos(inUse: string[]) {
     this.calls.push('fotos');
+    this.inUse.push(inUse);
+    if (this.failPhotos) throw new Error('disco');
   }
 }
 
@@ -203,7 +214,7 @@ describe('plano ao entrar', () => {
     expect(await login()).toEqual({ kind: 'replace', previousEmail: null, localProfiles: 2, localMedications: 1, accountPatients: 1 });
     await service.confirmLogin({ consent: false });
     await service.idle();
-    expect(device.calls).toEqual(['lembretes', 'fotos', 'lembretes']);
+    expect(device.calls).toEqual(['lembretes', 'fotos']);
     const rows = db.select().from(profiles).all();
     expect(rows.map((p) => [p.uid, p.name, p.isOwner])).toEqual([[PATIENT, 'Maria', true]]);
     // As preferências do aparelho ficam: o consentimento LGPD continua dado.
@@ -408,10 +419,10 @@ describe('sair', () => {
     await signIn(true);
     const unsent = queue().length;
     expect(unsent).toBeGreaterThan(0);
-    expect(await service.prepareSignOut()).toEqual({ unsent });
+    expect(await service.prepareSignOut()).toEqual({ unsent, offline: true });
 
-    await service.signOut();
-    expect(device.calls).toEqual(['lembretes', 'fotos', 'lembretes']);
+    expect(await service.signOut()).toEqual({ cleaned: true, serverSignedOut: true });
+    expect(device.calls).toEqual(['lembretes', 'fotos']);
     expect(auth.stored).toBeNull();
     expect(service.getState()).toEqual({ status: 'signed_out' });
     const tables = db
@@ -470,5 +481,196 @@ describe('abrir o app', () => {
     await service.start();
     expect(auth.stored).toBeNull();
     expect(service.getState()).toEqual({ status: 'signed_out' });
+  });
+});
+
+describe('revisão de 15/12', () => {
+  it('B1: erro inesperado no ciclo vira "error" e o próximo gatilho funciona', async () => {
+    localData();
+    await signIn(true);
+    net.onMyPatients = () => {
+      throw new Error('quebrou');
+    };
+    service.syncNow();
+    await service.idle();
+    expect(service.getState()).toMatchObject({ sync: { state: 'error' } });
+    net.onMyPatients = () => {};
+    service.syncNow();
+    await service.idle();
+    expect(service.getState()).toMatchObject({ sync: { state: 'idle' } });
+  });
+
+  it('B1: um erro dentro do serviço depois do ciclo não deixa "Enviando…" preso', async () => {
+    localData();
+    await signIn(true);
+    const original = db.select.bind(db);
+    let broken = true;
+    // A conta da fila (depois do ciclo) falha uma vez.
+    jest.spyOn(db, 'select').mockImplementation(((...args: unknown[]) => {
+      const query = (original as (...a: unknown[]) => unknown)(...args) as { from: (t: unknown) => unknown };
+      const from = query.from.bind(query);
+      query.from = (table: unknown) => {
+        if (table === outbox && broken && net.log.length > 0) {
+          broken = false;
+          throw new Error('banco');
+        }
+        return from(table);
+      };
+      return query;
+    }) as never);
+    net.log = [];
+    service.syncNow();
+    await service.idle();
+    jest.restoreAllMocks();
+    expect(service.getState()).toMatchObject({ sync: { state: 'error' } });
+    service.syncNow();
+    await service.idle();
+    expect(service.getState()).toMatchObject({ sync: { state: 'idle' } });
+  });
+
+  it('B2: perfil criado durante a confirmação sobe ao confirmar; falha vira aviso', async () => {
+    net.patients = [summary({ is_self: true })];
+    await login();
+    const son = people().createDependent({ name: 'Pedro' });
+    service.localChange('profiles', son.id); // ainda confirmando: nada acontece
+    expect(db.select().from(syncPatients).all()).toHaveLength(0);
+    await service.confirmLogin({ consent: true });
+    await service.idle();
+    expect(db.select().from(syncPatients).all().map((p) => p.patientUid)).toContain(son.uid);
+
+    // Nome longo demais: não começa, e a tela Atenção recebe o aviso.
+    const long = people().createDependent({ name: 'x'.repeat(200) });
+    service.localChange('profiles', long.id);
+    expect(db.select().from(syncEvents).all()).toMatchObject([{ patientUid: long.uid, kind: 'not_started', payload: { reason: 'invalid_data' } }]);
+    service.syncNow();
+    await service.idle();
+    expect(db.select().from(syncEvents).all()).toHaveLength(1); // não repete o aviso
+  });
+
+  it('B2: nunca cria um segundo "eu": titular local fica só aqui, com aviso', async () => {
+    net.patients = [summary({ is_self: true })];
+    net.onPull = () => page();
+    await login();
+    const owner = people().createOwner({ name: 'Ana' }); // criado durante a confirmação
+    await service.confirmLogin({ consent: true });
+    await service.idle();
+    expect(db.select().from(syncPatients).all().map((p) => p.patientUid)).not.toContain(owner.uid);
+    expect(queue().some((op) => op.fn === 'create_patient')).toBe(false);
+    expect(db.select().from(syncEvents).all()).toMatchObject([{ patientUid: owner.uid, kind: 'not_started', payload: { reason: 'self_exists' } }]);
+  });
+
+  it('B2: criação recusada não é tentada de novo até o aviso ser dispensado', async () => {
+    localData();
+    await login();
+    net.onPush = (ops) => ops.map(() => ({ error: 'invalid' }));
+    await service.confirmLogin({ consent: true });
+    await service.idle();
+    expect(db.select().from(syncPatients).all()).toHaveLength(0);
+    const rejected = db.select().from(syncEvents).all();
+    expect(rejected.length).toBe(2);
+    net.log = [];
+    service.syncNow();
+    await service.idle();
+    expect(net.log.filter((l) => l === 'push')).toHaveLength(0);
+  });
+
+  it('self_exists do servidor: titular fica local com o aviso próprio, sem repetir', async () => {
+    localData();
+    await login();
+    net.onPush = (ops) => ops.map((o) => (o.fn === 'create_patient' && o.args.p_is_self ? { error: 'self_exists' } : { status: 'ok' }));
+    await service.confirmLogin({ consent: true });
+    await service.idle();
+    const owner = people().getOwner()!;
+    expect(db.select().from(syncPatients).all().map((p) => p.patientUid)).not.toContain(owner.uid);
+    expect(db.select().from(syncEvents).all()).toMatchObject([{ patientUid: owner.uid, kind: 'not_started', payload: { reason: 'self_exists' } }]);
+    net.log = [];
+    service.syncNow();
+    await service.idle();
+    expect(net.log.filter((l) => l.startsWith('push'))).toHaveLength(0);
+  });
+
+  it('memberName nunca usa o e-mail', () => {
+    expect(memberName(db)).toBe('Cuidador');
+    people().createOwner({ name: 'Ana' });
+    expect(memberName(db)).toBe('Ana');
+  });
+
+  it('B6: toque duplo apaga uma vez; gravação depois da conferência impede a saída', async () => {
+    localData();
+    await signIn(true);
+    await service.prepareSignOut();
+    people().update(people().getOwner()!.id, { name: 'Ana Maria' }); // nova operação na fila
+    await expect(service.signOut()).rejects.toMatchObject({ code: 'unsent_changed' });
+    expect(db.select().from(profiles).all()).toHaveLength(2);
+
+    // B7: depois da falha, os gatilhos voltam.
+    net.log = [];
+    await jest.advanceTimersByTimeAsync(PERIODIC_MS);
+    await service.idle();
+    expect(cycles()).toBeGreaterThan(0);
+
+    await service.prepareSignOut();
+    const [a, b] = [service.signOut(), service.signOut()];
+    expect(a).toBe(b);
+    await a;
+    expect(device.calls).toEqual(['lembretes', 'fotos']);
+  });
+
+  it('B6: sem internet a sessão fica para encerrar depois; foto que não saiu é tentada ao abrir', async () => {
+    localData();
+    await signIn(true);
+    auth.online = false;
+    device.failPhotos = true;
+    expect(await service.signOut()).toEqual({ cleaned: false, serverSignedOut: false });
+    expect(auth.pendingSignOut).toBe(true);
+    expect(readPendingCleanup(db)).toEqual({ photos: true, reminders: false });
+
+    service.dispose();
+    auth.online = true;
+    device.failPhotos = false;
+    device.calls = [];
+    const reopened = createAccountService({ db, auth, transport: net, photos: new FakePhotos(), device, timeZone: () => 'America/Sao_Paulo' });
+    await reopened.start();
+    expect(device.calls).toEqual(['fotos']);
+    expect(db.select().from(appSettings).all().some((r) => r.key === CLEANUP_KEY)).toBe(false);
+    expect(auth.pendingSignOut).toBe(false);
+    reopened.dispose();
+  });
+
+  it('B9: nenhum ciclo antes de conferir a sessão guardada', async () => {
+    localData();
+    await signIn(true);
+    service.dispose();
+    let release!: (u: AuthUser | null) => void;
+    auth.storedUser = () => new Promise((r) => (release = r));
+    const reopened = createAccountService({ db, auth, transport: net, photos: new FakePhotos(), device, timeZone: () => 'America/Sao_Paulo' });
+    net.log = [];
+    const started = reopened.start();
+    await jest.advanceTimersByTimeAsync(0);
+    reopened.setForeground(true);
+    reopened.syncNow();
+    reopened.localChange('outbox', 10_000);
+    await jest.advanceTimersByTimeAsync(LOCAL_WRITE_DELAY_MS);
+    expect(cycles()).toBe(0);
+    release({ id: 'conta-bia', email: 'bia@example.test' }); // sessão de outra conta
+    await started;
+    await reopened.idle();
+    expect(cycles()).toBe(0);
+    expect(reopened.getState()).toMatchObject({ sync: { state: 'signed_out' } });
+    reopened.dispose();
+  });
+
+  it('B10: trocar os dados só apaga o celular quando o resto deu certo', async () => {
+    localData();
+    net.patients = [summary({ is_self: true })];
+    await login();
+    jest.spyOn(db, 'transaction').mockImplementationOnce(() => {
+      throw new Error('disco cheio');
+    });
+    await expect(service.confirmLogin({ consent: false })).rejects.toMatchObject({ code: 'unknown' });
+    jest.restoreAllMocks();
+    expect(db.select().from(profiles).all()).toHaveLength(2);
+    expect(device.calls).toEqual([]);
+    expect(service.getState().status).toBe('confirming');
   });
 });

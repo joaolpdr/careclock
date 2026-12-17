@@ -77,3 +77,70 @@ describe('atualização do banco da versão anterior', () => {
     expect(rows(client, 'PRAGMA foreign_key_check')).toEqual([]);
   });
 });
+
+describe('chave de dose com "#id" (adiar antigo)', () => {
+  /** Mesmo minuto da dose 1 (08:00 do dia 5), alguns segundos depois: antes da 0004 eram linhas diferentes. */
+  async function withOldSnooze() {
+    const { client, t } = await previousVersion();
+    client.run(`
+      DELETE FROM dose_logs WHERE id = 1;
+      INSERT INTO dose_logs (id, medication_id, scheduled_at, recorded_at, status, amount, taken_at, snoozed_until, note)
+      VALUES (1, 1, ${t(8)}, ${t(8)}, 'SNOOZED', 1, NULL, ${t(9)}, NULL),
+             (5, 1, ${t(8) + 30_000}, ${t(9)}, 'TAKEN', 1, ${t(9)}, NULL, NULL);
+    `);
+    return { client, t };
+  }
+
+  it('quem ainda não atualizou: a dose tomada fica com a chave limpa', async () => {
+    const { client } = await withOldSnooze();
+    // Sem contar com o reparo da 0010.
+    run(client, files.filter((f) => f >= '0004' && f < '0010'));
+    expect(rows(client, 'SELECT id, status, dose_key FROM dose_logs WHERE medication_id = 1 ORDER BY id')).toEqual([
+      { id: 2, status: 'SKIPPED', dose_key: '2026-12-06T08:00' },
+      { id: 5, status: 'TAKEN', dose_key: '2026-12-05T08:00' },
+    ]);
+  });
+
+  it('duas doses registradas no mesmo minuto: continua valendo a de menor id, como antes', async () => {
+    const { client, t } = await previousVersion();
+    client.run(`INSERT INTO dose_logs (id, medication_id, scheduled_at, recorded_at, status, amount) VALUES (5, 1, ${t(8) + 30_000}, ${t(9)}, 'SKIPPED', 1)`);
+    run(client, files.filter((f) => f >= '0004'));
+    expect(rows(client, 'SELECT id, dose_key FROM dose_logs WHERE id IN (1, 5) ORDER BY id')).toEqual([
+      { id: 1, dose_key: '2026-12-05T08:00' },
+      { id: 5, dose_key: '2026-12-05T08:00#5' },
+    ]);
+  });
+
+  it('quem já atualizou: a 0010 devolve a chave limpa só quando ela está livre', async () => {
+    const { client, t } = await previousVersion();
+    run(client, files.filter((f) => f >= '0004' && f < '0010'));
+    // Estado deixado pela 0004 antiga: o "adiar" ficou com a chave limpa e foi apagado; as doses ficaram com "#id".
+    client.run(`
+      UPDATE dose_logs SET dose_key = dose_key || '#1' WHERE id = 1;
+      INSERT INTO dose_logs (id, uid, medication_id, dose_key, scheduled_at, recorded_at, status, amount) VALUES
+        (6, 'u6', 1, '2026-12-06T08:00#6', ${t(8, 6) + 30_000}, ${t(9, 6)}, 'TAKEN', 1),
+        (7, 'u7', 1, '2026-12-09T08:00#7', ${t(8, 9)}, ${t(8, 9)}, 'SKIPPED', 1),
+        (8, 'u8', 1, '2026-12-09T08:00#8', ${t(8, 9) + 30_000}, ${t(8, 9)}, 'TAKEN', 1);
+      INSERT INTO dose_snoozes (medication_id, dose_key, scheduled_at, until) VALUES (1, '2026-12-05T08:00#3', ${t(8)}, ${t(9)});
+    `);
+    run(client, files.filter((f) => f >= '0010'));
+    expect(rows(client, 'SELECT id, dose_key FROM dose_logs WHERE medication_id = 1 ORDER BY id')).toEqual([
+      { id: 1, dose_key: '2026-12-05T08:00' },
+      { id: 2, dose_key: '2026-12-06T08:00' },
+      // A chave limpa já é da dose 2: continua marcada.
+      { id: 6, dose_key: '2026-12-06T08:00#6' },
+      // Duas marcadas com a mesma chave: só a de menor id volta.
+      { id: 7, dose_key: '2026-12-09T08:00' },
+      { id: 8, dose_key: '2026-12-09T08:00#8' },
+    ]);
+    expect(rows(client, 'SELECT dose_key FROM dose_snoozes ORDER BY dose_key')).toEqual([{ dose_key: '2026-12-07T08:00' }]);
+  });
+
+  it('sem marcas, a 0010 não muda nada', async () => {
+    const { client } = await previousVersion();
+    run(client, files.filter((f) => f >= '0004' && f < '0010'));
+    const before = rows(client, 'SELECT * FROM dose_logs ORDER BY id');
+    run(client, files.filter((f) => f >= '0010'));
+    expect(rows(client, 'SELECT * FROM dose_logs ORDER BY id')).toEqual(before);
+  });
+});

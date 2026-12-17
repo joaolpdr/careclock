@@ -269,14 +269,27 @@ describe('dose', () => {
     expect(stock(med.id)).toBe(9);
   });
 
-  it('corrigir a hora depois de uma contagem mantém no servidor o momento do desconto', () => {
+  it('corrigir a hora mantém no servidor o momento do desconto, também depois de uma contagem', () => {
     const { med } = synced();
     const first = doses.record(med.id, DOSE, 'TAKEN', DOSE);
+    expect(queue().at(-1)!.args).not.toHaveProperty('p_offline');
+    clearQueue(); // já enviada
+    // Outro celular pode ter contado depois, sem este saber: o desconto novo fica no lugar da devolução.
+    doses.record(med.id, DOSE, 'TAKEN', DOSE);
+    const returned = db.select().from(stockMovements).where(eq(stockMovements.clock, first.stockClock! - 1)).get()!;
+    expect(queue()).toEqual([
+      { fn: 'undo_dose', args: { p_record: first.uid, p_movement_id: returned.uid } },
+      { fn: 'record_dose', args: expect.objectContaining({ p_clock: first.stockClock, p_offline: true }) },
+    ]);
+    // Pulada → tomada é um desconto novo: o sincronizador decide na hora de enviar.
+    doses.record(med.id, DOSE, 'SKIPPED', DOSE);
     doses.record(med.id, DOSE, 'TAKEN', DOSE);
     expect(queue().at(-1)!.args).not.toHaveProperty('p_offline');
+    const retaken = doses.record(med.id, DOSE, 'TAKEN', DOSE);
     meds.update(med.id, { stockQuantity: 20 });
-    doses.record(med.id, DOSE, 'TAKEN', DOSE);
-    expect(queue().at(-1)!.args).toMatchObject({ p_clock: first.stockClock, p_offline: true });
+    const last = doses.record(med.id, DOSE, 'TAKEN', DOSE);
+    expect(last.stockClock).toBe(retaken.stockClock);
+    expect(queue().at(-1)!.args).toMatchObject({ p_clock: retaken.stockClock, p_offline: true });
     expect(stock(med.id)).toBe(20);
   });
 

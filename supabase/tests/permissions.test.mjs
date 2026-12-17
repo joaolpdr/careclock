@@ -8,7 +8,10 @@ import { after, before, describe, test } from 'node:test';
 import { API, PUBLISHABLE, deleteUser, doseArgs, exec, http, join, medicationData, newPatient, newUser, patientData, pullAll, sql, uuid } from './helpers.mjs';
 
 const TABLES = ['patients', 'members', 'medications', 'prescriptions', 'dose_records', 'dose_conflicts', 'stock_movements', 'tombstones'];
-const ERRORS = ['not_authenticated', 'not_found', 'forbidden', 'invalid', 'limit', 'consent_required'];
+const ERRORS = ['not_authenticated', 'not_found', 'forbidden', 'invalid', 'limit', 'consent_required', 'self_exists'];
+// A conta de cada cuidador (user_id) não é lida pela API: em members, só estas colunas.
+const MEMBER_COLUMNS = 'id,patient_id,role,display_name,joined_at,removed_at,version';
+const cols = (table) => (table === 'members' ? MEMBER_COLUMNS : '*');
 const BUCKET = 'prescriptions';
 const JPEG = { 'Content-Type': 'image/jpeg' };
 const DAY = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
@@ -294,22 +297,22 @@ describe('leitura direta das tabelas', () => {
       const ofMaria = idsOf(sql(`select id from public.${table} where ${key} = '${maria.patientId}'`));
       const ofPedro = idsOf(sql(`select id from public.${table} where ${key} = '${pedro.patientId}'`));
 
-      const forJoao = await joao.http('GET', `${url}?select=*`);
+      const forJoao = await joao.http('GET', `${url}?select=${cols(table)}`);
       assert.ok(forJoao.ok, `João: ${show(forJoao)}`);
       const seen = idsOf(forJoao.data);
       for (const id of [...ofMaria, ...ofPedro]) assert.ok(seen.includes(id), `João deveria ver a linha ${id}`);
 
-      const forCarla = await carla.http('GET', `${url}?select=*`);
+      const forCarla = await carla.http('GET', `${url}?select=${cols(table)}`);
       assert.ok(forCarla.ok, `Carla: ${show(forCarla)}`);
       assert.deepEqual(idsOf(forCarla.data), ofMaria, 'Carla deveria ver exatamente as linhas da Maria');
       expectNoLeak(forCarla.data, pedro, 'Carla');
 
       for (const [who, user] of [['Estranho', estranho], ['Bia (removida)', bia]]) {
-        const res = await user.http('GET', `${url}?select=*`);
+        const res = await user.http('GET', `${url}?select=${cols(table)}`);
         assert.equal(res.status, 200, `${who}: ${show(res)}`);
         assert.deepEqual(res.data, [], `${who} não deveria ver nada`);
       }
-      expectNoPrivilege(await http('GET', `${url}?select=*`), 'sem login');
+      expectNoPrivilege(await http('GET', `${url}?select=${cols(table)}`), 'sem login');
       expectNoPrivilege(await http('GET', `${url}?select=id&limit=1`), 'sem login, só id');
     });
 
@@ -322,14 +325,14 @@ describe('leitura direta das tabelas', () => {
         'negando Maria': `${key}=not.eq.${maria.patientId}`,
       };
       for (const [label, filter] of Object.entries(filters)) {
-        const control = await joao.http('GET', `${url}?${filter}`);
+        const control = await joao.http('GET', `${url}?select=${cols(table)}&${filter}`);
         assert.ok(control.ok && control.data.length > 0 && marksIn(control.data, pedro).length > 0, `controle: João deveria ver Pedro ${label} (${show(control)})`);
         for (const [who, user] of [['Carla', carla], ['Estranho', estranho], ['Bia (removida)', bia]]) {
-          const res = await user.http('GET', `${url}?${filter}`);
+          const res = await user.http('GET', `${url}?select=${cols(table)}&${filter}`);
           assert.equal(res.status, 200, `${who}, ${label}: ${show(res)}`);
           assert.deepEqual(res.data, [], `${who}, ${label}`);
         }
-        expectNoPrivilege(await http('GET', `${url}?${filter}`), `sem login, ${label}`);
+        expectNoPrivilege(await http('GET', `${url}?select=${cols(table)}&${filter}`), `sem login, ${label}`);
       }
     });
 
@@ -342,9 +345,10 @@ describe('leitura direta das tabelas', () => {
         return { status: res.status, total: res.headers.get('content-range')?.split('/')[1] };
       };
       const ofPedro = `${key}=eq.${pedro.patientId}`;
+      const idOfPedro = `select=id&${ofPedro}`;
       const expected = sql(`select count(*)::int as n from public.${table} where ${key} = '${pedro.patientId}'`)[0].n;
-      assert.equal((await total(joao, ofPedro)).total, String(expected), 'controle: João conta as linhas do Pedro');
-      assert.equal((await total(carla, ofPedro)).total, '0', 'Carla');
+      assert.equal((await total(joao, idOfPedro)).total, String(expected), 'controle: João conta as linhas do Pedro');
+      assert.equal((await total(carla, idOfPedro)).total, '0', 'Carla');
       assert.equal((await total(estranho, 'select=id')).total, '0', 'Estranho');
       assert.equal((await total(bia, 'select=id')).total, '0', 'Bia (removida)');
       const anon = await total(null, 'select=id');
@@ -356,6 +360,35 @@ describe('leitura direta das tabelas', () => {
       assert.ok(!plan.ok, `o plano da consulta não deveria ser servido: ${show(plan)}`);
     });
   }
+
+  test('members: ninguém lê a conta (user_id) dos cuidadores, nem a própria, por nenhum caminho', async () => {
+    const accounts = [joao, carla, rui, bia].map((u) => u.id);
+    const leaked = (data) => accounts.filter((id) => JSON.stringify(data ?? null).includes(id));
+    for (const [who, user] of [['João (principal)', joao], ['Carla (convidada)', carla], ['Estranho', estranho]]) {
+      for (const query of ['select=*', 'select=user_id', 'select=id,conta:user_id', `select=id&user_id=eq.${carla.id}`, 'select=id&order=user_id',
+        `select=id&patient_id=eq.${maria.patientId}&user_id=not.is.null`]) {
+        const res = await user.http('GET', `/rest/v1/members?${query}`);
+        expectNoPrivilege(res, `${who}, ${query}`);
+        assert.deepEqual(leaked(res.data), [], `${who}, ${query}`);
+      }
+      for (const [table, fk] of [['medications', 'medications_updated_by_patient_id_fkey'], ['dose_records', 'dose_records_recorded_by_patient_id_fkey']]) {
+        const res = await user.http('GET', `/rest/v1/${table}?select=id,autor:members!${fk}(user_id)`);
+        assert.ok(!res.ok, `${who}, junção ${table} → members.user_id: ${show(res)}`);
+        assert.deepEqual(leaked(res.data), [], `${who}, junção ${table}`);
+      }
+      const gql = await user.http('POST', '/graphql/v1', { body: { query: '{ membersCollection { edges { node { id userId } } } }' } });
+      assert.deepEqual(leaked(gql.data), [], `${who}, GraphQL`);
+    }
+    const control = await carla.http('GET', `/rest/v1/members?select=${MEMBER_COLUMNS}&patient_id=eq.${maria.patientId}`);
+    assert.ok(control.ok && control.data.length >= 3, `controle: Carla lê nome e papel dos membros da Maria (${show(control)})`);
+    for (const user of [joao, carla]) {
+      const all = await pullAll(user, maria.patientId);
+      assert.ok(all.members.length >= 3, 'controle: pull_changes traz os membros');
+      assert.ok(all.members.every((m) => !('user_id' in m)), 'pull_changes traz user_id');
+      assert.deepEqual(leaked(all), [], `${user.name}: pull_changes`);
+      assert.deepEqual(leaked(await user.rpc('my_patients')), [], `${user.name}: my_patients`);
+    }
+  });
 
   test('contagens estimadas, que ignoram a permissão por linha, são recusadas', async () => {
     for (const prefer of ['count=planned', 'count=estimated', 'return=representation,count=planned', 'count="planned"', 'COUNT=planned', 'count=exact, count=planned']) {
@@ -379,7 +412,7 @@ describe('leitura direta das tabelas', () => {
     for (const { fk, child, parent } of links) {
       for (const [from, to] of [[child, parent], [parent, child]]) {
         const label = `${from} → ${to} (${fk})`;
-        const url = `/rest/v1/${from}?select=*,ligado:${to}!${fk}(*)`;
+        const url = `/rest/v1/${from}?select=${cols(from)},ligado:${to}!${fk}(${cols(to)})`;
         const control = await joao.http('GET', url);
         assert.ok(control.ok, `controle: João, ${label}: ${show(control)}`);
         assert.ok(control.data.some((row) => marksIn(row.ligado, pedro).length > 0), `controle: João deveria ver Pedro pela junção ${label}`);
@@ -767,7 +800,7 @@ describe('remoção e troca de principal', () => {
 
     // Antes: tudo funciona com este login.
     for (const table of TABLES) {
-      const res = await carla.http('GET', `/rest/v1/${table}?${keyOf(table)}=eq.${c.patientId}`);
+      const res = await carla.http('GET', `/rest/v1/${table}?select=${cols(table)}&${keyOf(table)}=eq.${c.patientId}`);
       assert.ok(res.data?.length > 0, `controle: antes, Carla lê ${table} (${show(res)})`);
     }
     assert.ok((await download(carla, c.photoPath)).ok, 'controle: antes, Carla lê a foto');
@@ -776,7 +809,7 @@ describe('remoção e troca de principal', () => {
     assert.equal((await joao.rpc('remove_member', { p_patient: c.patientId, p_member: c.guestMember })).status, 'ok');
 
     for (const table of TABLES) {
-      const res = await carla.http('GET', `/rest/v1/${table}?${keyOf(table)}=eq.${c.patientId}`);
+      const res = await carla.http('GET', `/rest/v1/${table}?select=${cols(table)}&${keyOf(table)}=eq.${c.patientId}`);
       assert.deepEqual(res.data, [], `depois, Carla ainda lê ${table}`);
     }
     const state = snapshot(c.patientId);
@@ -1140,9 +1173,34 @@ describe('fotos', () => {
       assert.ok(!one.ok, `${who} apagou uma foto em uso: ${show(one)}`);
       await removeMany(user, maria.photoPath);
     }
+    // Foto avulsa de outra pessoa: a convidada não apaga, nem em lote.
+    assert.ok(!(await remove(carla, spare[maria.tag])).ok, 'Carla apagou a avulsa que João enviou');
+    await removeMany(carla, spare[maria.tag]);
     expectUnchanged(state, both(), 'apagar recusado');
-    const allowed = await remove(carla, spare[maria.tag]);
-    assert.ok(allowed.ok && !exists(spare[maria.tag]), `controle: Carla apaga a avulsa da Maria (${show(allowed)})`);
+
+    const hers = `${maria.patientId}/${uuid()}.jpg`;
+    const forJoao = `${maria.patientId}/${uuid()}.jpg`;
+    for (const path of [hers, forJoao]) assert.ok((await upload(carla, path)).ok, 'controle: Carla envia');
+    const own = await remove(carla, hers);
+    assert.ok(own.ok && !exists(hers), `controle: Carla apaga a avulsa que ela enviou (${show(own)})`);
+    for (const path of [forJoao, spare[maria.tag]]) {
+      const res = await remove(joao, path);
+      assert.ok(res.ok && !exists(path), `controle: o principal apaga qualquer avulsa (${show(res)})`);
+    }
+  });
+
+  test('no máximo 200 arquivos por paciente', async () => {
+    const c = await careTeam('LIMITE-FOTOS', joao, carla, bia);
+    // Preenche direto no banco: 199 envios pela API só deixariam o teste lento.
+    exec(`insert into storage.objects (bucket_id, name, owner_id) select '${BUCKET}', '${c.patientId}/' || gen_random_uuid() || '.jpg', '${joao.id}' from generate_series(1, 199)`);
+    const last = `${c.patientId}/${uuid()}.jpg`;
+    assert.ok((await upload(carla, last)).ok, 'o 200º deveria passar');
+    const over = `${c.patientId}/${uuid()}.jpg`;
+    assert.ok(!(await upload(carla, over)).ok && !exists(over), 'o 201º passou');
+    assert.ok((await upload(joao, `${maria.patientId}/${uuid()}.jpg`)).ok, 'controle: o limite é por paciente');
+    // As 199 linhas não têm arquivo: só elas saem direto do banco. A enviada pela API sai pela API.
+    assert.ok((await request(joao, 'DELETE', `/storage/v1/object/${BUCKET}/${last}`)).ok, 'limpeza: o principal apaga a avulsa');
+    exec(`begin; set local storage.allow_delete_query = 'true'; delete from storage.objects where bucket_id = '${BUCKET}' and name like '${c.patientId}/%'; commit`);
   });
 
   test('URL assinada: quem não lê a foto também não consegue um link', async () => {

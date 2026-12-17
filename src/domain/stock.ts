@@ -72,3 +72,12 @@ export function stockForecast(
     status,
   };
 }
+
+/**
+ * Campo "Tenho agora" da edição: o texto vira contagem só se a pessoa mexeu nele (`typed` não nulo) e mudou o valor
+ * que o campo mostrava quando ela começou. Assim salvar outra mudança não regrava o estoque de quando a tela abriu.
+ */
+export function stockCountToSave(typed: string | null, shownWhenTouched: string): string | null {
+  if (typed == null || typed.trim() === shownWhenTouched.trim()) return null;
+  return typed;
+}

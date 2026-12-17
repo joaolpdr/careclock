@@ -26,7 +26,7 @@ ALTER TABLE `dose_logs` ADD `dose_key` text DEFAULT '' NOT NULL;--> statement-br
 UPDATE `dose_logs` SET `dose_key` = CASE (SELECT `schedule_kind` FROM `medications` WHERE `medications`.`id` = `dose_logs`.`medication_id`)
 	WHEN 'INTERVAL' THEN strftime('%Y-%m-%dT%H:%MZ', `scheduled_at` / 1000, 'unixepoch')
 	ELSE strftime('%Y-%m-%dT%H:%M', `scheduled_at` / 1000, 'unixepoch', 'localtime') END;--> statement-breakpoint
-UPDATE `dose_logs` SET `dose_key` = `dose_key` || '#' || `id` WHERE `id` NOT IN (SELECT min(`id`) FROM `dose_logs` GROUP BY `medication_id`, `dose_key`);--> statement-breakpoint
+UPDATE `dose_logs` SET `dose_key` = `dose_key` || '#' || `id` WHERE `id` NOT IN (SELECT (SELECT `k`.`id` FROM `dose_logs` `k` WHERE `k`.`medication_id` = `g`.`medication_id` AND `k`.`dose_key` = `g`.`dose_key` ORDER BY `k`.`status` = 'SNOOZED', `k`.`id` LIMIT 1) FROM `dose_logs` `g` GROUP BY `g`.`medication_id`, `g`.`dose_key`);--> statement-breakpoint
 CREATE UNIQUE INDEX `dose_logs_dose_idx` ON `dose_logs` (`medication_id`,`dose_key`);--> statement-breakpoint
 CREATE INDEX `dose_logs_scheduled_idx` ON `dose_logs` (`scheduled_at`);--> statement-breakpoint
 UPDATE `dose_logs` SET `uid` = lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)));--> statement-breakpoint

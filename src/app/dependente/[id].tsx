@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 
@@ -9,7 +9,7 @@ import { db, repositories } from '@/db/client';
 import { doseLogs, medications } from '@/db/schema';
 import { formatDateBR, parseDateBR } from '@/lib/format';
 import { DependentForm, type DependentFormValue } from '@/ui/dependent-form';
-import { Button, Screen } from '@/ui/primitives';
+import { AppText, Button, Screen, ScreenTitle } from '@/ui/primitives';
 import { eq, inArray } from 'drizzle-orm';
 
 /** T27 / T28 — Editar e remover dependente (US-03). O titular só edita. */
@@ -66,9 +66,22 @@ export default function EditDependentScreen() {
     ]);
   };
 
+  const missingName = !form.name.trim();
   return (
-    <Screen edges={['left', 'right', 'bottom']} footer={<Button title="Salvar" onPress={save} />}>
-      <Stack.Screen options={{ title: profile.isOwner ? 'Seus dados' : `Editar ${profile.name}` }} />
+    <Screen
+      edges={['left', 'right', 'bottom']}
+      contentStyle={{ paddingBottom: Spacing.six }}
+      footer={
+        <>
+          {missingName ? (
+            <AppText variant="small" color="textSecondary" style={{ textAlign: 'center' }}>
+              Digite o nome para salvar
+            </AppText>
+          ) : null}
+          <Button title="Salvar" disabled={missingName} onPress={save} />
+        </>
+      }>
+      <ScreenTitle title={profile.isOwner ? 'Seus dados' : `Editar ${profile.name}`} />
       <DependentForm value={form} onChange={setValue} errors={errors} showRelationship={!profile.isOwner} />
       {!profile.isOwner ? (
         <Button title={`Remover ${profile.name}`} variant="dangerGhost" style={{ marginTop: Spacing.four }} onPress={confirmRemove} />

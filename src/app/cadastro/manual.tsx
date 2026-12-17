@@ -47,7 +47,18 @@ export default function ManualEntryScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']} footer={<Button title="Continuar" disabled={!draft.profileId} onPress={next} />}>
+    <Screen
+      edges={['left', 'right', 'bottom']}
+      footer={
+        <>
+          {name.trim() && draft.profileId ? null : (
+            <AppText variant="small" color="textSecondary" style={{ textAlign: 'center' }}>
+              {draft.profileId ? 'Digite o nome do remédio para continuar.' : 'Escolha para quem é o remédio.'}
+            </AppText>
+          )}
+          <Button title="Continuar" disabled={!name.trim() || !draft.profileId} onPress={next} />
+        </>
+      }>
       <RegistrationHeader step={1} title="Digite o remédio" />
       <WhoPicker value={draft.profileId} onChange={(profileId) => update({ profileId })} />
       <Field label="Nome">

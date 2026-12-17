@@ -23,7 +23,7 @@ export interface PushContext {
 
 /** Envia a fila do paciente até esvaziar. Devolve se algo foi enviado. */
 export async function pushQueue(ctx: PushContext, patientUid: string): Promise<boolean> {
-  const { db, transport } = ctx;
+  const { db } = ctx;
   /** Operações de receita com foto já tratadas: o arquivo está no servidor (true) ou não há o que enviar (false). */
   const photoSent = new Map<number, boolean>();
   let sent = false;
@@ -33,21 +33,42 @@ export async function pushQueue(ctx: PushContext, patientUid: string): Promise<b
 
     const withPhoto = batch.find((row) => photoPathOf(row.operation) && !photoSent.has(row.id));
     if (withPhoto) {
-      photoSent.set(withPhoto.id, await sendPhoto(ctx, withPhoto.operation));
+      photoSent.set(withPhoto.id, await sendPhoto(ctx, patientUid, withPhoto.operation));
       continue; // a fila pode ter mudado durante a espera
     }
 
     const operations = batch.map((row) => toSend(ctx, row, photoSent.get(row.id) ?? false));
-    // Antes do envio: se a resposta se perder, já se sabe que o servidor pode ter recebido.
-    db.update(outbox)
-      .set({ attempts: sql`${outbox.attempts} + 1` })
-      .where(inArray(outbox.id, batch.map((row) => row.id)))
-      .run();
-    const results = await transport.push(operations);
-    if (results.length !== batch.length) throw new Error('O servidor respondeu a um número diferente de operações');
-    applyResults(db, patientUid, batch, results);
+    try {
+      applyResults(db, patientUid, batch, await send(ctx, batch, operations));
+    } catch (e) {
+      if (!(e instanceof ServerError)) throw e;
+      // O servidor recusou o lote inteiro: uma operação estragada não pode prender a fila para sempre.
+      // Uma a uma, só a culpada vira aviso (`rejected`) e sai da fila; as outras seguem.
+      for (let i = 0; i < batch.length; i++) {
+        let result: OperationResult;
+        try {
+          [result] = await send(ctx, [batch[i]], [operations[i]]);
+        } catch (single) {
+          if (!(single instanceof ServerError)) throw single;
+          result = { error: single.code };
+        }
+        applyResults(db, patientUid, [batch[i]], [result]);
+      }
+    }
     sent = true;
   }
+}
+
+/** Marca a tentativa e envia. Lança `ServerError` se o servidor recusar o lote inteiro. */
+async function send({ db, transport }: PushContext, rows: OutboxRow[], operations: Operation[]): Promise<OperationResult[]> {
+  // Antes do envio: se a resposta se perder, já se sabe que o servidor pode ter recebido.
+  db.update(outbox)
+    .set({ attempts: sql`${outbox.attempts} + 1` })
+    .where(inArray(outbox.id, rows.map((row) => row.id)))
+    .run();
+  const results = await transport.push(operations);
+  if (results.length !== rows.length) throw new Error('O servidor respondeu a um número diferente de operações');
+  return results;
 }
 
 /** A criação do paciente vai sozinha: sem ela, as fotos e o resto da fila seriam recusados. */
@@ -59,18 +80,25 @@ function nextBatch(db: AppDatabase, patientUid: string): OutboxRow[] {
 const photoPathOf = (operation: Operation) => (operation.fn === 'add_prescription' ? operation.args.p_photo_path : null);
 
 /** Falso se a receita deve seguir sem foto: o arquivo se perdeu ou o servidor não o aceita. */
-async function sendPhoto({ db, transport, photos }: PushContext, operation: Operation): Promise<boolean> {
+async function sendPhoto({ db, transport, photos }: PushContext, patientUid: string, operation: Operation): Promise<boolean> {
   if (operation.fn !== 'add_prescription' || !operation.args.p_photo_path) return false;
-  const local = db.select({ uri: prescriptions.photoUri }).from(prescriptions).where(eq(prescriptions.uid, operation.args.p_id)).get();
+  const { p_id: prescription, p_medication: medication } = operation.args;
+  // A pessoa precisa saber: nos outros celulares a receita aparece sem a foto.
+  const notSent = () => {
+    db.insert(syncEvents).values({ patientUid, kind: 'photo_not_sent', payload: { prescription, medication } }).run();
+    return false;
+  };
+  const local = db.select({ uri: prescriptions.photoUri }).from(prescriptions).where(eq(prescriptions.uid, prescription)).get();
+  if (!local) return false; // a receita foi excluída durante a espera: nada a avisar
   // Arquivo ilegível vale como perdido: não pode prender as doses que vêm depois dele na fila.
-  const bytes = local?.uri ? await photos.read(local.uri).catch(() => null) : null;
-  if (!bytes) return false;
+  const bytes = local.uri ? await photos.read(local.uri).catch(() => null) : null;
+  if (!bytes) return notSent();
   try {
     await transport.uploadPhoto(operation.args.p_photo_path, bytes);
     return true;
   } catch (e) {
     // Uma foto que nunca será aceita não pode prender o resto da fila. Ela continua neste aparelho.
-    if (e instanceof ServerError) return false;
+    if (e instanceof ServerError) return notSent();
     throw e;
   }
 }
@@ -141,7 +169,10 @@ function applyResults(db: AppDatabase, patientUid: string, batch: OutboxRow[], r
         if (status === 'ok') {
           tx.update(syncPatients).set({ memberUid }).where(ofPatient).run();
         } else {
-          event('rejected', { operation, error: error ?? status });
+          // A conta já tem um "eu": não é uma recusa comum. O titular fica só neste celular, com o aviso próprio,
+          // e o serviço da conta não tenta de novo até a pessoa dispensar o aviso.
+          if (error === 'self_exists') event('not_started' as SyncEventKind, { name: operation.args.p_data.name, reason: 'self_exists' });
+          else event('rejected', { operation, error: error ?? status });
           tx.delete(outbox).where(eq(outbox.patientUid, patientUid)).run();
           tx.delete(syncPatients).where(ofPatient).run();
           // Este identificador já foi gasto no servidor: com um novo, a pessoa pode tentar de novo.

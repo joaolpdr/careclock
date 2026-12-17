@@ -6,13 +6,14 @@ import { planAlerts } from '@/data/alert-plan';
 import { snoozeDose, takeDose } from '@/data/dose-actions';
 import { useActiveMedications, useDoseRecords, useNow, usePrescriptions, useProfiles } from '@/data/hooks';
 import { buildMedicationView, latestPrescriptionByMedication } from '@/data/medication-view';
-import { planReminders } from '@/data/reminder-plan';
+import { planContinueNotice, planReminders, resolvedReminderIds } from '@/data/reminder-plan';
 import { addDays, parseLocalDate, toLocalDate } from '@/domain/dates';
 import { successBuzz } from '@/lib/haptics';
 
 import { useExactAlarms, useNotificationPermission } from './permission';
 import {
   configureNotifications,
+  dismissResolvedReminders,
   DoseAction,
   isAlertData,
   isDoseData,
@@ -49,11 +50,16 @@ export function ReminderSync() {
 
   useEffect(() => {
     if (permission !== 'granted') return;
-    const plan = planReminders(meds, logs, new Date());
+    const now = new Date();
+    const plan = planReminders(meds, logs, now);
+    const continueAt = planContinueNotice(meds, logs, plan, now);
     const medsById = new Map(meds.map((m) => [m.id, m]));
     const profilesById = new Map(profiles.map((p) => [p.id, p]));
+    // Dose registrada (aqui ou chegando pela sincronização) sai do plano: o lembrete agendado é cancelado
+    // e o aviso que já estava na central é retirado (A1).
     queue = queue
-      .then(() => syncReminders(plan, medsById, profilesById))
+      .then(() => syncReminders(plan, medsById, profilesById, continueAt))
+      .then(() => dismissResolvedReminders((shown) => resolvedReminderIds(shown, meds, logs)))
       .catch((e) => console.warn('Notificações: sincronização falhou', e));
     // `dayKey` refaz a janela de 72 h uma vez por dia mesmo sem mudanças no banco;
     // `exactAlarms` reagenda tudo quando a pessoa libera (ou tira) o horário exato no Android.
@@ -94,7 +100,11 @@ export function ReminderSync() {
     try {
       switch (response.actionIdentifier) {
         case DoseAction.take:
-          takeDose(data.medicationId, scheduledAt);
+          // Nunca por cima de um registro: se alguém já registrou, a folha mostra quem e quando (A1).
+          if (takeDose(data.medicationId, scheduledAt) === 'alreadyRecorded') {
+            router.push({ pathname: '/dose', params });
+            break;
+          }
           successBuzz();
           router.navigate('/');
           break;
@@ -108,8 +118,9 @@ export function ReminderSync() {
           router.push({ pathname: '/dose', params });
       }
     } catch (e) {
-      // O remédio pode ter sido excluído depois que a notificação foi agendada.
+      // O remédio pode ter sido excluído depois que a notificação foi agendada: a folha explica (B11).
       console.warn('Notificações: não foi possível registrar a dose', e);
+      router.push({ pathname: '/dose', params });
     }
   }, [response]);
 

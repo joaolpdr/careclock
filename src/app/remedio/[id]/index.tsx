@@ -15,7 +15,7 @@ import { formatAmount, formatDateBR, formatDayMonth, formatDose, formatSchedule,
 import { MedicationBadges } from '@/ui/medication-card';
 import { profileLabel } from '@/ui/profile-filter';
 import { Icon } from '@/ui/icon';
-import { AppText, Button, Card, ListGroup, ListRow, Notice, Screen, SectionTitle } from '@/ui/primitives';
+import { AppText, Button, Card, Highlight, ListGroup, ListRow, Notice, Screen, ScreenTitle, SectionTitle } from '@/ui/primitives';
 
 /** Quantas receitas antigas mostrar: o suficiente para conferir, sem virar arquivo. */
 const PAST_PRESCRIPTIONS = 3;
@@ -57,19 +57,24 @@ export default function MedicationDetailScreen() {
 
   // Tratamento encerrado não compra nem renova: os atalhos somem junto com os lembretes.
   const renewAction =
-    needsRx && !med.archived ? <Button title="Já tenho a nova receita" compact style={styles.noticeAction} onPress={renew} /> : null;
+    needsRx && !med.archived ? (
+      <Button title="Já tenho a nova receita" variant="secondary" compact style={styles.noticeAction} onPress={renew} />
+    ) : null;
 
   return (
     <Screen edges={['left', 'right', 'bottom']}>
-      <AppText variant="smallStrong" style={{ color: view.profile?.color ?? theme.brand }}>
-        ● {profileLabel(view.profile)}
-      </AppText>
-      <AppText variant="title" accessibilityRole="header">
-        {[med.name, med.strength].filter(Boolean).join(' ')}
-      </AppText>
-      <AppText color="textSecondary">
-        {formatDose(med.doseAmount, med.unit)} · {formatSchedule(scheduleFromRow(med))}
-      </AppText>
+      <ScreenTitle
+        eyebrow={
+          <AppText variant="eyebrow" color="textSecondary">
+            <AppText variant="eyebrow" style={{ color: view.profile?.color ?? theme.brand }}>
+              ●{' '}
+            </AppText>
+            {profileLabel(view.profile)}
+          </AppText>
+        }
+        title={[med.name, med.strength].filter(Boolean).join(' ')}
+        subtitle={`${formatDose(med.doseAmount, med.unit)} · ${formatSchedule(scheduleFromRow(med))}`}
+      />
       {med.archived ? (
         <Notice icon="stop" title={`Tratamento encerrado${med.endedOn ? ` em ${formatDateBR(med.endedOn)}` : ''}`} text="Não aparece em Hoje nem gera lembretes." />
       ) : null}
@@ -92,8 +97,8 @@ export default function MedicationDetailScreen() {
         <Notice icon="edit" tone="info" title="Cadastro incompleto" text={[view.missingPrescription && 'falta a receita', view.missingStock && 'falta o estoque'].filter(Boolean).join(' e ')}>
           {med.archived ? null : (
             <View style={styles.noticeActions}>
-              {view.missingPrescription ? <Button title="Adicionar receita" compact onPress={renew} /> : null}
-              {view.missingStock ? <Button title="Informar estoque" compact onPress={edit} /> : null}
+              {view.missingPrescription ? <Button title="Adicionar receita" variant="secondary" compact onPress={renew} /> : null}
+              {view.missingStock ? <Button title="Informar estoque" variant="secondary" compact onPress={edit} /> : null}
             </View>
           )}
         </Notice>
@@ -114,9 +119,11 @@ export default function MedicationDetailScreen() {
             <AppText variant="smallStrong" color="textSecondary">
               Dura até
             </AppText>
-            <AppText style={styles.statValue}>
-              {forecast.runsOutAt ? formatDayMonth(toLocalDate(forecast.runsOutAt)) : 'o fim'}
-            </AppText>
+            <Highlight active={!med.archived}>
+              <AppText style={styles.statValue}>
+                {forecast.runsOutAt ? formatDayMonth(toLocalDate(forecast.runsOutAt)) : 'o fim'}
+              </AppText>
+            </Highlight>
             <AppText variant="small" color="textSecondary">
               {forecast.daysRemaining != null ? `${forecast.daysRemaining} ${forecast.daysRemaining === 1 ? 'dia' : 'dias'}` : 'do tratamento'}
             </AppText>

@@ -6,9 +6,9 @@ import { Spacing } from '@/constants/theme';
 import { useNow, useTrips } from '@/data/hooks';
 import { buildTripView, medicationTitle, pendingSummary, tripDates, tripPeople, tripShareText, tripTitle } from '@/data/trip-view';
 import { repositories } from '@/db/client';
-import { todayLocal } from '@/lib/format';
+import { formatDateBR, formatDayMonth, todayLocal } from '@/lib/format';
 import { Icon } from '@/ui/icon';
-import { AppText, Badge, Badges, Button, ListGroup, ListRow, Notice, Screen, SectionTitle } from '@/ui/primitives';
+import { AppText, Badge, Badges, Button, Highlight, ListGroup, ListRow, Notice, Screen, ScreenTitle, SectionTitle } from '@/ui/primitives';
 import { TripItemCard } from '@/ui/trip-item';
 import { useTripSources } from '@/ui/trip-sources';
 
@@ -25,6 +25,8 @@ export default function TripDetailScreen() {
   const title = tripTitle(trip);
   const people = tripPeople(view);
   const past = phase === 'PAST';
+  const today = todayLocal(now);
+  const departure = trip.departureOn.startsWith(today.slice(0, 4)) ? formatDayMonth(trip.departureOn) : formatDateBR(trip.departureOn);
 
   const share = async () => {
     try {
@@ -53,12 +55,20 @@ export default function TripDetailScreen() {
       footer={
         items.length ? <Button title="Compartilhar lista" icon={<Icon name="share" size={18} color="onBrand" />} onPress={share} /> : undefined
       }>
-      <AppText variant="title" accessibilityRole="header" style={{ marginTop: Spacing.two }}>
-        {title}
-      </AppText>
-      <AppText color="textSecondary" style={{ marginTop: Spacing.one }}>
-        {[tripDates(trip, todayLocal(now)), people].filter(Boolean).join(' · ')}
-      </AppText>
+      <ScreenTitle
+        title={title}
+        subtitle={
+          <View style={{ gap: Spacing.one }}>
+            {/* Marca-texto na data de ida (docs/DESIGN.md, item 2); viagem passada não pede atenção. */}
+            {!past ? (
+              <Highlight>
+                <AppText variant="heading">Ida em {departure}</AppText>
+              </Highlight>
+            ) : null}
+            <AppText color="textSecondary">{[tripDates(trip, today), people].filter(Boolean).join(' · ')}</AppText>
+          </View>
+        }
+      />
       <Badges>
         {phase === 'ONGOING' ? <Badge label="Em andamento" tone="brand" /> : null}
         <Badge label={`${days} ${days === 1 ? 'dia' : 'dias'}`} icon="calendar" />

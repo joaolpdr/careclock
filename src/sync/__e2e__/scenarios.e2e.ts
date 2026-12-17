@@ -878,7 +878,8 @@ describe('receitas e fotos', () => {
     await settle(phones);
     expectConverged(phones, patient);
     expect(rx(phones[2], uid)).toMatchObject({ photoUri: null, photoPath: null });
-    expect(ana1.events()).toEqual([]);
+    // A pessoa fica sabendo que a foto não foi: é o único aviso.
+    expect(ana1.events()).toMatchObject([{ kind: 'photo_not_sent', payload: { prescription: uid } }]);
   });
 
   it('duas receitas com a mesma data: a vigente é a mesma em todos os celulares', async () => {

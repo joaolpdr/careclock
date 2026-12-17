@@ -1,7 +1,7 @@
 // Convites, entrada, saída e troca do cuidador principal segundo docs/SERVIDOR.md.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exec, join, newPatient, newUser, pullAll, sql, uuid } from './helpers.mjs';
+import { CONSENT_VERSION, deleteUser, exec, join, newPatient, newUser, pullAll, sql, uuid } from './helpers.mjs';
 
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 const FORMAT = new RegExp(`^[${ALPHABET}]{4}-[${ALPHABET}]{4}$`);
@@ -385,4 +385,43 @@ test('aceitar enquanto o convite é cancelado: ou entrou, ou o convite não vale
     assert.equal((await guest.rpc('my_patients')).length, accepted.status === 'ok' ? 1 : 0);
     assert.deepEqual(await pending(t.owner, t.patientId), []);
   }
+});
+
+// ───────────────────────── Revisão de 15/12 ─────────────────────────
+
+test('aceitar exige o aceite dos termos: consent_required, sem gastar o convite nem contar tentativa', async () => {
+  const t = await setup();
+  const novo = await newUser('Davi', { consent: false });
+  const { code } = await invite(t.owner, t.patientId);
+  assert.equal((await preview(novo, code)).status, 'ok', 'ver o convite antes de aceitar os termos continua possível');
+  await fails(accept(novo, code), 'consent_required', 'sem aceite');
+  await fails(accept(novo, randomCode()), 'consent_required', 'sem aceite, código errado');
+  assert.equal(sql(`select count(*)::int as n from private.invite_attempts where user_id = '${novo.id}'`)[0].n, 0, 'contou tentativa');
+  assert.equal((await pending(t.owner, t.patientId)).length, 1, 'o convite foi gasto');
+  assert.ok(!membersOf(t.patientId).some((m) => m.display_name === 'Davi'), 'entrou sem aceite');
+  await novo.rpc('record_consent', { p_version: CONSENT_VERSION });
+  assert.equal((await accept(novo, code)).status, 'ok', 'depois do aceite, entra');
+});
+
+/** Convite criado em nome de um membro. Pela API só o principal convida; aqui simula o que sobrou de quando ele era principal. */
+function inviteBy(patientId, memberId) {
+  const code = randomCode();
+  exec(`insert into private.invites (patient_id, code_hash, created_by) values ('${patientId}', private.hash_code('${code}'), '${memberId}')`);
+  return code;
+}
+
+test('quem sai, é removido ou apaga a conta leva junto os convites abertos que criou', async () => {
+  const t = await setup(['Carla', 'Rui', 'Bia']);
+  const [carla, rui, bia] = t.people;
+  const outsider = await newUser('Estranho');
+  const codes = { carla: inviteBy(t.patientId, carla.memberId), rui: inviteBy(t.patientId, rui.memberId), bia: inviteBy(t.patientId, bia.memberId) };
+  const { code: ownerCode } = await invite(t.owner, t.patientId);
+  for (const code of Object.values(codes)) assert.equal((await preview(outsider, code)).status, 'ok', 'controle: o convite vale');
+
+  assert.equal((await t.owner.rpc('remove_member', { p_patient: t.patientId, p_member: carla.memberId })).status, 'ok');
+  assert.equal((await rui.rpc('leave_patient', { p_patient: t.patientId })).status, 'ok');
+  await deleteUser(bia);
+  for (const [who, code] of Object.entries(codes)) assert.equal((await preview(outsider, code)).status, 'invalid_code', `convite de ${who}`);
+  assert.equal(sql(`select count(*)::int as n from private.invites where patient_id = '${t.patientId}' and revoked_at is not null`)[0].n, 3);
+  assert.equal((await accept(outsider, ownerCode)).status, 'ok', 'o convite do principal continua valendo');
 });

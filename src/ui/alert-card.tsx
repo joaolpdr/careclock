@@ -52,7 +52,8 @@ function describe(alert: CareAlert): AlertCopy {
     case 'dose':
       return {
         icon: 'alarm',
-        tone: 'danger',
+        // Vermelho só para a dose atrasada de hoje; a esquecida ontem já não se resolve "agora" (docs/DESIGN.md §4).
+        tone: alert.status === 'late' ? 'danger' : 'warn',
         status: alert.status === 'late' ? `Dose atrasada há ${formatDuration(alert.minutesPastDue)}` : 'Dose esquecida ontem',
         detail: `Das ${formatTime(alert.scheduledAt)} · sem registro`,
         action: 'Registrar o que aconteceu',
