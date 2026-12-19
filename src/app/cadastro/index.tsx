@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { catalog, type CatalogEntry } from '@/catalog';
+import { catalog, useCatalogVersion, type CatalogEntry } from '@/catalog';
 import { Radius, Spacing } from '@/constants/theme';
 import { applyCatalogEntry, useMedicationDraft } from '@/data/medication-draft';
 import { useTheme } from '@/hooks/use-theme';
@@ -17,10 +17,20 @@ export default function PickMedicationScreen() {
   const theme = useTheme();
   const { draft, update, replace } = useMedicationDraft();
   const [query, setQuery] = useState(draft.catalogId ? draft.name : '');
-  const groups = useMemo(() => catalog.search(query), [query]);
-  const picked = draft.catalogId ? catalog.byId(draft.catalogId) : undefined;
+  // Muda quando a lista termina de ser importada: a busca refaz com os dados novos.
+  const catalogVersion = useCatalogVersion();
+  const groups = useMemo(() => (catalogVersion ? catalog.search(query) : []), [query, catalogVersion]);
+  const picked = draft.catalogId && catalogVersion ? catalog.byId(draft.catalogId) : undefined;
 
-  const pick = (entry: CatalogEntry) => replace(applyCatalogEntry(draft, entry));
+  const pick = (entry: CatalogEntry) => {
+    if (entry.kind === 'name_only') {
+      // Só o nome (fitoterápico, homeopático…): a lista não traz concentração nem forma, a pessoa completa à mão.
+      replace({ ...draft, catalogId: null, name: entry.brand, strength: '', activeIngredient: entry.activeIngredient || null, packageSize: null });
+      router.push('/cadastro/manual');
+      return;
+    }
+    replace(applyCatalogEntry(draft, entry));
+  };
 
   return (
     <Screen
@@ -63,7 +73,7 @@ export default function PickMedicationScreen() {
 
       {query.trim().length >= 2 && groups.length === 0 ? (
         <AppText color="textSecondary" style={{ marginTop: 12 }}>
-          Nada encontrado para “{query.trim()}”.
+          {catalogVersion ? `Nada encontrado para “${query.trim()}”.` : 'A lista de medicamentos ainda está sendo preparada. Tente de novo em instantes.'}
         </AppText>
       ) : null}
 
@@ -85,12 +95,11 @@ export default function PickMedicationScreen() {
                     style={[styles.result, on && { backgroundColor: theme.brandSoft }]}>
                     <View style={[styles.radio, { borderColor: on ? theme.brand : theme.textSecondary, borderWidth: on ? 7 : 2 }]} />
                     <View style={{ flex: 1 }}>
-                      <AppText variant="bodyStrong">
-                        {entry.brand} {entry.strength}
-                      </AppText>
+                      <AppText variant="bodyStrong">{[entry.brand, entry.strength].filter(Boolean).join(' ')}</AppText>
                       <AppText variant="small" color="textSecondary">
-                        {entry.generic ? 'Genérico · ' : ''}
-                        {entry.form} · {entry.packageLabel} · {entry.manufacturer}
+                        {entry.kind === 'name_only'
+                          ? 'Só o nome · você completa a forma e a dose'
+                          : [entry.generic ? 'Genérico' : '', entry.form, entry.packageLabel, entry.manufacturer].filter(Boolean).join(' · ')}
                       </AppText>
                     </View>
                   </Pressable>

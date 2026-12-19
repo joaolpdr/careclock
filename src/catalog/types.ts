@@ -12,8 +12,8 @@ export interface CatalogEntry {
   form: string;
   /** Unidade em que a dose é contada. */
   unit: DosageUnit;
-  /** Quantidade da embalagem na `unit`, ex.: 30 comprimidos, 20 ml. */
-  packageSize: number;
+  /** Quantidade da embalagem na `unit`, ex.: 30 comprimidos, 20 ml. Nula = a lista não diz (a pessoa digita). */
+  packageSize: number | null;
   /** Descrição da embalagem, ex.: "caixa com 30", "frasco de 20 ml". */
   packageLabel: string;
   manufacturer: string;
@@ -23,6 +23,16 @@ export interface CatalogEntry {
   stripe?: string;
   /** Códigos de barras (EAN-13) da embalagem. */
   barcodes: string[];
+  /** 'name_only': só o nome (fitoterápicos, homeopáticos…), sem caixa nem concentração. Ausente = apresentação. */
+  kind?: 'presentation' | 'name_only';
+}
+
+/** O arquivo do catálogo depois de lido (docs/CATALOGO.md, "Arquivo gerado"). */
+export interface CatalogFile {
+  version: string;
+  generatedAt: string;
+  source: string;
+  entries: CatalogEntry[];
 }
 
 export interface CatalogSearchGroup {

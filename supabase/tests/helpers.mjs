@@ -10,7 +10,8 @@ function localServer() {
 const server = localServer();
 export const API = server.API_URL;
 export const PUBLISHABLE = server.PUBLISHABLE_KEY ?? server.ANON_KEY;
-const SECRET = server.SECRET_KEY ?? server.SERVICE_ROLE_KEY;
+/** Chave secreta do servidor local. Só para preparar e limpar, como faria uma tarefa do servidor. */
+export const SECRET = server.SECRET_KEY ?? server.SERVICE_ROLE_KEY;
 /** Caixa de e-mails do servidor local (Mailpit): nada sai daqui para a internet. */
 export const MAILPIT = server.MAILPIT_URL ?? server.INBUCKET_URL;
 if (!['127.0.0.1', 'localhost'].includes(new URL(API).hostname)) throw new Error('Estes testes só rodam no servidor local');

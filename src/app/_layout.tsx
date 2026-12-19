@@ -1,10 +1,11 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { AccountRunner } from "@/account";
+import { CatalogRunner } from "@/catalog";
 import { Colors } from "@/constants/theme";
-import { useOnboardingState } from "@/data/hooks";
+import { isOnboardingDone, useOnboardingState } from "@/data/hooks";
 import { DatabaseGate } from "@/db/database-gate";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { ReminderSync } from "@/notifications/reminder-sync";
@@ -14,11 +15,14 @@ SplashScreen.preventAutoHideAsync();
 export const unstable_settings = { anchor: "(tabs)" };
 
 function RootStack() {
-  const { done, ready } = useOnboardingState();
+  const live = useOnboardingState();
+  const { ready } = live;
+  // Lido do banco já no 1º render (o DatabaseGate só chega aqui com ele pronto). Começar em "falso" e virar "verdadeiro"
+  // trocava os guards com a pilha montada, e o app abria na conta, a única tela fora deles.
+  const [doneAtStart] = useState(isOnboardingDone);
+  const done = ready ? live.done : doneAtStart;
 
-  // A abertura só sai quando já se sabe se é a primeira vez: sem isso, as boas-vindas piscam para quem já usa.
-  // A pilha monta desde o primeiro render (montada depois, o Expo Router perde a rota inicial e a tela fica branca);
-  // é a abertura, ainda à frente, que esconde a troca de guard enquanto os dados chegam.
+  // A pilha monta desde o primeiro render: montada depois, o Expo Router perde a rota inicial e a tela fica branca.
   useEffect(() => {
     if (ready) SplashScreen.hide();
   }, [ready]);
@@ -26,6 +30,7 @@ function RootStack() {
   return (
     <>
       <AccountRunner />
+      <CatalogRunner />
       {done ? <ReminderSync /> : null}
       <Stack
         screenOptions={{
@@ -36,11 +41,6 @@ function RootStack() {
         <Stack.Protected guard={!done}>
           <Stack.Screen name="boas-vindas" options={{ headerShown: false }} />
         </Stack.Protected>
-        {/* Fora dos guards: a conta abre nas boas-vindas ("Já tenho conta") e em Ajustes. */}
-        <Stack.Screen
-          name="conta"
-          options={{ title: "", presentation: "modal" }}
-        />
         <Stack.Protected guard={done}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
@@ -105,6 +105,12 @@ function RootStack() {
             options={{ title: "", presentation: "modal" }}
           />
         </Stack.Protected>
+        {/* Fora dos guards: a conta abre nas boas-vindas ("Já tenho conta") e em Ajustes. Por último: a primeira tela
+            liberada é a de partida, e ela precisa ser (tabs) ou boas-vindas. */}
+        <Stack.Screen
+          name="conta"
+          options={{ title: "", presentation: "modal" }}
+        />
       </Stack>
     </>
   );

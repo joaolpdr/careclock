@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { catalog, type CatalogEntry } from '@/catalog';
+import { catalog, useCatalogVersion, type CatalogEntry } from '@/catalog';
 import { Radius, Spacing } from '@/constants/theme';
 import { applyCatalogEntry, useMedicationDraft } from '@/data/medication-draft';
 import { useTheme } from '@/hooks/use-theme';
@@ -22,6 +22,7 @@ export default function ScanScreen() {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [torch, setTorch] = useState(false);
   const handled = useRef(false);
+  const catalogVersion = useCatalogVersion();
 
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) requestPermission();
@@ -126,7 +127,9 @@ export default function ScanScreen() {
             <>
               <AppText variant="subheading">Não achamos este código no catálogo</AppText>
               <AppText color="textSecondary" style={{ marginTop: Spacing.one }}>
-                Pode ser manipulado, suplemento ou um remédio que ainda não está na lista. Cadastre digitando o nome.
+                {catalogVersion
+                  ? 'Pode ser manipulado, suplemento ou um remédio que ainda não está na lista. Cadastre digitando o nome.'
+                  : 'A lista de medicamentos ainda está sendo preparada. Tente de novo em instantes ou cadastre digitando o nome.'}
               </AppText>
               <Button title="Digitar o nome" style={{ marginTop: Spacing.three }} onPress={() => router.replace('/cadastro/manual')} />
               <Button title="Tentar de novo" variant="ghost" onPress={retry} />

@@ -4,7 +4,8 @@ import { account, appSettings, medications, outbox, prescriptions, profiles, syn
 import type { AppDatabase } from '@/db/types';
 
 /** Tabelas que o SQLite e o Drizzle mantêm: nunca são esvaziadas. */
-const SYSTEM_TABLES = ['__drizzle_migrations'];
+// O catálogo é dado público, igual para todos: sair da conta não o apaga.
+const SYSTEM_TABLES = ['__drizzle_migrations', 'catalog_entries', 'catalog_barcodes'];
 
 export function localCounts(db: AppDatabase): { profiles: number; medications: number } {
   return {

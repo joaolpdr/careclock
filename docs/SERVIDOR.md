@@ -6,7 +6,7 @@ e o sincronizador do app (etapa 3). Se o código e este texto divergirem, um dos
 ## Regras gerais
 
 1. **Nenhuma escrita direta.** O papel `authenticated` só tem `SELECT` nas tabelas. Toda mudança passa por uma função (RPC).
-2. **`anon` não acessa nada:** nem tabela, nem função, nem arquivo.
+2. **`anon` não acessa nada:** nem tabela, nem função, nem arquivo. Única exceção: a pasta pública `catalog` (só leitura, só dados abertos da ANVISA; ver [Catálogo](#catálogo-de-medicamentos)).
 3. Todas as tabelas de `public` têm RLS. A pessoa só vê linhas de pacientes em que é membro ativo.
 4. Paciente inexistente e paciente sem acesso dão **o mesmo erro** (`not_found`), para não revelar que ele existe.
 5. Ids (uuid) são gerados no aparelho. **Reenviar a mesma chamada não duplica nada** e devolve o mesmo resultado.
@@ -125,6 +125,50 @@ Foto que nenhuma receita usa: só quem a enviou ou o principal apaga. Foto de re
 No máximo 200 arquivos por paciente; os de receitas excluídas contam até a limpeza.
 O app baixa a foto com o login da pessoa. **Links assinados são proibidos**: funcionariam sem login e depois da remoção. Também não há cópia, movimentação, S3 nem TUS.
 
+### Catálogo de medicamentos
+
+Contrato do app em [CATALOGO.md](CATALOGO.md) ("Atualização sem nova versão"). Migração: `20261217000001_catalogo.sql`. Testes: `tests/catalog.test.mjs`.
+
+- Pasta **pública** `catalog`: qualquer um baixa, sem login e sem chave, por `<SUPABASE_URL>/storage/v1/object/public/catalog/<arquivo>`.
+  Só JSON (`application/json`), até 20 MiB por arquivo. **Nunca dado de pessoa**: só o catálogo gerado dos dados abertos da ANVISA/CMED.
+- Nenhuma política do Storage cita essa pasta: `anon` e `authenticated` não enviam, não trocam, não movem, não copiam e não apagam.
+  Só a chave secreta (`service_role`) escreve, pelo publicador. A pasta `prescriptions` continua privada.
+- Arquivos:
+  - `catalog/<version>.json`: o `catalogo.json` como saiu do gerador. Uma versão publicada **nunca muda** (o app só baixa versão nova).
+    Guardado com `cache-control: max-age=31536000, immutable`.
+  - `catalog/latest.json`: `{ version, url, sha256, size, generatedAt }`. `url` é o endereço público completo do arquivo da versão;
+    `sha256` (hex) e `size` (bytes) são do arquivo exatamente como está no servidor. `cache-control: max-age=60`.
+- O limite geral do Storage (`storage.file_size_limit` em `config.jsonc`) é 20 MiB, para caber o catálogo. As fotos têm o limite próprio de 5 MB.
+
+**Publicador** (`scripts/catalog/publish.mjs`, Node, sem dependências):
+
+1. Confere o arquivo: JSON válido, `version` só com letras, números, `.`, `_` e `-`, `generatedAt` com data, `entries` não vazio, até 20 MiB.
+2. Calcula sha256 e tamanho e envia `catalog/<version>.json`. Se a versão já existe com o mesmo conteúdo, segue; com outro conteúdo, **para com erro**
+   (gere com outra `version`, ex.: `2026-12.2`).
+3. Baixa o arquivo pelo endereço público e confere o sha256.
+4. Só então troca `catalog/latest.json`. Se algo falhar antes, `latest.json` continua apontando para a versão anterior, completa.
+
+```bash
+# servidor local (lê endereço e chave de `supabase status`)
+sh supabase/local.sh publish assets/catalog/catalogo.json
+
+# servidor publicado: chave só no ambiente, nunca em arquivo do git
+SUPABASE_URL=https://<projeto>.supabase.co SUPABASE_SERVICE_ROLE_KEY=<chave secreta> \
+  node scripts/catalog/publish.mjs assets/catalog/catalogo.json
+```
+
+Sem `SUPABASE_URL` ou sem `SUPABASE_SERVICE_ROLE_KEY`, para com erro e não envia nada.
+
+**Atualizar todo mês:**
+
+1. Baixar as planilhas do mês (lista PMC da CMED e dados abertos da ANVISA; ver [CATALOGO.md](CATALOGO.md), "Fontes").
+2. Rodar o gerador: sai um `assets/catalog/catalogo.json` novo, com `version` do mês (ex.: `2027-01`).
+3. Testar no servidor local: `sh supabase/local.sh publish assets/catalog/catalogo.json`.
+4. Publicar no servidor de verdade (comando acima). O app pega a versão nova na próxima conferência diária.
+5. Opcional: pôr o `catalogo.json` novo no git, para a próxima versão do app já sair com ele embutido.
+
+Versões antigas ficam na pasta (cada uma tem alguns MB). Apagar as muito velhas é seguro, desde que não seja a do `latest.json`.
+
 ## Login
 
 Só por código de e-mail ([CONTA.md](CONTA.md)): `POST /auth/v1/otp {email}` cria a conta se ela não existe e manda o código;
@@ -151,6 +195,9 @@ Só por código de e-mail ([CONTA.md](CONTA.md)): `POST /auth/v1/otp {email}` cr
 - Mudança em `config.jsonc` ou nos modelos de e-mail só vale depois de reiniciar o servidor local (`stop` e `start`); `reset` não basta.
 
 ## Pendências para publicar (etapas 7 e 8)
+
+- **Catálogo.** No projeto publicado, conferir no painel do Supabase que o limite geral de arquivo do Storage é pelo menos 20 MiB
+  (o de `config.jsonc` vale só aqui) e que a pasta `catalog` foi criada pela migração como pública.
 
 - **Limpeza das fotos.** Apagar receita ou paciente só põe a foto em `private.photos_to_delete`; o arquivo fica no Storage (sem acesso, mas
   ocupando espaço e contando no limite de 200). Arquivos não se apagam com segurança por SQL (o Storage recusa e deixaria o arquivo órfão):

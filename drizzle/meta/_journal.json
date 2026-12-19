@@ -78,6 +78,13 @@
       "when": 1797340670432,
       "tag": "0010_reparo_chaves_de_dose",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797525517506,
+      "tag": "0011_catalogo",
+      "breakpoints": true
     }
   ]
 }

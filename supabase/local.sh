@@ -1,6 +1,6 @@
 #!/bin/sh
 # Servidor de testes do CareClock neste Mac. Só dados fictícios.
-#   sh supabase/local.sh start | stop | reset | test | status
+#   sh supabase/local.sh start | stop | reset | test | status | publish <catalogo.json>
 set -e
 cd "$(dirname "$0")/.."
 export DOCKER_HOST="unix://$HOME/.colima/careclock/docker.sock"
@@ -17,5 +17,6 @@ case "$1" in
   reset) npx supabase db reset --local ;;
   test) shift; node --test --test-concurrency=1 "${@:-supabase/tests/*.test.mjs}" ;;
   status) npx supabase status ;;
+  publish) shift; node scripts/catalog/publish.mjs --local "$@" ;;
   *) sed -n '2,3p' "$0"; exit 1 ;;
 esac

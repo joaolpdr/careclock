@@ -347,3 +347,52 @@ export type NewPrescriptionRow = typeof prescriptions.$inferInsert;
 export type DoseLogRow = typeof doseLogs.$inferSelect;
 export type DoseSnoozeRow = typeof doseSnoozes.$inferSelect;
 export type StockMovementRow = typeof stockMovements.$inferSelect;
+
+/**
+ * Catálogo de medicamentos (docs/CATALOGO.md). Dado público da ANVISA/CMED: não entra na fila de sincronização.
+ * Cada linha leva a versão da lista; a versão em uso fica em `app_settings` (`catalog_version`). Assim a versão nova
+ * entra em lotes, sem travar a tela, e só passa a valer de uma vez quando termina.
+ */
+export const catalogEntries = sqliteTable(
+  'catalog_entries',
+  {
+    version: text('version').notNull(),
+    id: text('id').notNull(),
+    brand: text('brand').notNull(),
+    activeIngredient: text('active_ingredient').notNull(),
+    strength: text('strength').notNull(),
+    form: text('form').notNull(),
+    unit: text('unit').$type<DosageUnit>().notNull(),
+    /** Nula = a lista não diz quantas unidades vêm na caixa (a pessoa digita). */
+    packageSize: real('package_size'),
+    packageLabel: text('package_label').notNull(),
+    manufacturer: text('manufacturer').notNull(),
+    generic: integer('generic', { mode: 'boolean' }).notNull(),
+    prescriptionType: text('prescription_type').$type<PrescriptionType>().notNull(),
+    stripe: text('stripe'),
+    barcodes: text('barcodes', { mode: 'json' }).$type<string[]>().notNull(),
+    /** 'presentation' (com caixa) ou 'name_only' (só o nome, sem apresentação). */
+    kind: text('kind').$type<'presentation' | 'name_only'>().notNull(),
+    /** Marca, princípio ativo e concentração sem acento e em minúsculas, para a busca. */
+    searchText: text('search_text').notNull(),
+    /** Princípio ativo normalizado, para achar os genéricos. */
+    ingredientKey: text('ingredient_key').notNull(),
+    /** Número da concentração, para ordenar 0,5 mg antes de 2 mg. */
+    strengthOrder: real('strength_order'),
+  },
+  (t) => [primaryKey({ columns: [t.version, t.id] }), index('catalog_entries_ingredient_idx').on(t.version, t.ingredientKey)],
+);
+
+/** Códigos de barras do catálogo, sem zeros à esquerda (UPC-A de 12 dígitos = EAN-13 com 0 na frente). */
+export const catalogBarcodes = sqliteTable(
+  'catalog_barcodes',
+  {
+    code: text('code').notNull(),
+    version: text('version').notNull(),
+    entryId: text('entry_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.code, t.version, t.entryId] })],
+);
+
+export type CatalogEntryRow = typeof catalogEntries.$inferSelect;
+export type NewCatalogEntryRow = typeof catalogEntries.$inferInsert;

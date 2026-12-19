@@ -7,7 +7,7 @@ import { useLateTolerance, useOnboardingState } from '@/data/hooks';
 import { repositories } from '@/db/client';
 import { SettingKeys, type SettingKey } from '@/db/repositories/settings';
 import { requestExactAlarms, requestPermission, useExactAlarms, useNotificationPermission } from '@/notifications/permission';
-import { catalog } from '@/catalog';
+import { catalog, useCatalogVersion } from '@/catalog';
 import { syncNow, useAccount, type AccountState } from '@/account';
 import { syncStatusText } from '@/ui/account-copy';
 import { AppText, ListGroup, ListRow, Screen, ScreenTitle, Segmented, Stepper } from '@/ui/primitives';
@@ -28,6 +28,7 @@ export default function SettingsScreen() {
   const tolerance = String(useLateTolerance());
   const permission = useNotificationPermission();
   const exactAlarms = useExactAlarms();
+  const catalogVersion = useCatalogVersion();
   const { renewalLeadDays, lowStockLeadDays } = useDefaultLeadDays();
   const account = useAccount();
   const signedIn = account.status === 'signed_in';
@@ -113,14 +114,11 @@ export default function SettingsScreen() {
         />
       </ListGroup>
 
-      {catalog.isSample ? (
-        <View style={{ marginTop: 20 }}>
-          <AppText variant="small" color="textSecondary">
-            Catálogo de remédios: versão de amostra. A busca e a leitura do código de barras ainda não usam a lista
-            oficial da ANVISA.
-          </AppText>
-        </View>
-      ) : null}
+      <View style={{ marginTop: 20 }}>
+        <AppText variant="small" color="textSecondary">
+          {(catalogVersion && catalog.label()) || 'Lista de medicamentos: preparando…'}
+        </AppText>
+      </View>
 
       <AppText variant="small" color="textSecondary" style={{ textAlign: 'center', marginTop: Spacing.four }}>
         CareClock 1.0 · não substitui orientação médica

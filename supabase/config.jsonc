@@ -132,8 +132,8 @@
 
   "storage": {
     "enabled": true,
-    // The maximum file size allowed (e.g. "5MB", "500KB").
-    "file_size_limit": "5MiB",
+    // Limite geral por arquivo. Cada pasta tem o seu (fotos: 5 MB; catálogo: 20 MiB). Não pode ser menor que o maior deles.
+    "file_size_limit": "20MiB",
 
     // Uncomment to configure local storage buckets
     // "buckets": {

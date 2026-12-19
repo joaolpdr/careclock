@@ -36,7 +36,8 @@ export default function ManualEntryScreen() {
       catalogId: null,
       name: name.trim(),
       strength: strength.trim(),
-      activeIngredient: null,
+      // Nome-só escolhido na lista traz o princípio ativo: mantém enquanto o nome não mudar (aviso de duplicado).
+      activeIngredient: name.trim() === draft.name ? draft.activeIngredient : null,
       form: chosen.label,
       unit: chosen.unit,
       packageSize: null,

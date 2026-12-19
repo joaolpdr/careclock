@@ -8,8 +8,10 @@
     "@supabase/supabase-js": "^2.120.0",
     "drizzle-orm": "^0.45.4",
     "expo": "~58.1.1",
+    "expo-asset": "~58.0.21",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
@@ -48,6 +50,7 @@
     "eslint-config-expo": "~58.0.4",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.16",
+    "read-excel-file": "^9.3.29",
     "sql.js": "^1.17.0",
     "supabase": "3.6.0",
     "typescript": "~6.0.3"
@@ -63,7 +66,9 @@
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "server": "sh supabase/local.sh"
+    "catalog:embed": "node src/catalog/prepare-embedded.js",
+    "server": "sh supabase/local.sh",
+    "catalog:build": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/catalog/build.mjs"
   },
   "private": true,
   "jest": {
