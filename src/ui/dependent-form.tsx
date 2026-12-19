@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ProfileColors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+import { DateField } from './date-field';
 import { Avatar, Chip, ChipGroup, Field, TextField } from './primitives';
 
 export const RELATIONSHIPS = ['Mãe', 'Pai', 'Filha', 'Filho', 'Esposa', 'Marido', 'Avó', 'Avô', 'Outro'];
@@ -46,12 +47,14 @@ export function DependentForm({
         </Field>
       ) : null}
       <Field label="Data de nascimento" optional>
-        <TextField
+        <DateField
           value={value.birthDate}
-          onChangeText={(birthDate) => set({ birthDate })}
-          placeholder="dd/mm/aaaa"
-          keyboardType="numbers-and-punctuation"
+          onChange={(birthDate) => set({ birthDate })}
           accessibilityLabel="Data de nascimento, opcional"
+          wheel
+          optional
+          initial={new Date(1960, 0, 1)}
+          maximumDate={new Date()}
           error={errors.birthDate}
         />
       </Field>

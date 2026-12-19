@@ -9,6 +9,7 @@ import { repositories } from '@/db/client';
 import { DEFAULT_TRAVEL_MARGIN_DAYS } from '@/domain/travel';
 import { formatDateBR, todayLocal } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
+import { DateField } from '@/ui/date-field';
 import { AppText, Button, Chip, ChipGroup, Field, Row, Screen, ScreenTitle, Stepper, TextField } from '@/ui/primitives';
 
 /** `profileIds: null` = ninguém mexeu ainda; com uma pessoa só, ela já vai. */
@@ -100,11 +101,9 @@ export default function NewTripScreen() {
       <Row style={{ alignItems: 'flex-start' }}>
         <View style={{ flex: 1 }}>
           <Field label="Ida">
-            <TextField
+            <DateField
               value={form.departure}
-              onChangeText={(departure) => set({ departure })}
-              placeholder="dd/mm/aaaa"
-              keyboardType="numbers-and-punctuation"
+              onChange={(departure) => set({ departure })}
               accessibilityLabel="Data da ida"
               error={errors.departure}
             />
@@ -112,11 +111,9 @@ export default function NewTripScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Field label="Volta">
-            <TextField
+            <DateField
               value={form.return}
-              onChangeText={(value) => set({ return: value })}
-              placeholder="dd/mm/aaaa"
-              keyboardType="numbers-and-punctuation"
+              onChange={(value) => set({ return: value })}
               accessibilityLabel="Data da volta"
               error={errors.return}
             />

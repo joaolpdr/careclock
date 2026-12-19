@@ -8,6 +8,7 @@
     "scheme": "careclock",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "br.app.careclock",
       "icon": {
         "light": "./assets/images/icon.png",
         "dark": "./assets/images/icon-ios-escuro.png",
@@ -58,7 +59,8 @@
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#1F5E4B"
+          "color": "#1F5E4B",
+          "enableRemoteNotifications": false
         }
       ],
       [
@@ -71,7 +73,8 @@
       ],
       "expo-secure-store",
       "@react-native-community/datetimepicker",
-      "expo-asset"
+      "expo-asset",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,

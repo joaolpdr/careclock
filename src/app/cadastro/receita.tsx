@@ -22,6 +22,7 @@ import {
   TREATMENT_LABEL,
   unitLabel,
 } from '@/lib/format';
+import { DateField } from '@/ui/date-field';
 import { RegistrationHeader } from '@/ui/registration-header';
 import { Icon, type IconName } from '@/ui/icon';
 import { AppText, Button, Card, Field, LinkButton, OptionRow, Row, Screen, SectionTitle, Segmented, TextField } from '@/ui/primitives';
@@ -126,12 +127,11 @@ export default function PrescriptionAndStockScreen() {
               <Row style={{ alignItems: 'flex-start', marginTop: Spacing.one }}>
                 <View style={{ flex: 1 }}>
                   <Field label="Emitida em">
-                    <TextField
+                    <DateField
                       value={draft.rxIssuedOn}
-                      onChangeText={(rxIssuedOn) => update({ rxIssuedOn })}
-                      placeholder="dd/mm/aaaa"
-                      keyboardType="numbers-and-punctuation"
+                      onChange={(rxIssuedOn) => update({ rxIssuedOn })}
                       accessibilityLabel="Data de emissão da receita"
+                      maximumDate={new Date()}
                       error={errors.rxIssuedOn}
                     />
                   </Field>

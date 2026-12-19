@@ -28,6 +28,7 @@ import {
   todayLocal,
   unitLabel,
 } from '@/lib/format';
+import { DateField } from '@/ui/date-field';
 import {
   AppText,
   Button,
@@ -290,12 +291,11 @@ export default function EditMedicationScreen() {
           <Row style={{ alignItems: 'flex-start' }}>
             <View style={{ flex: 1 }}>
               <Field label="Emitida em">
-                <TextField
+                <DateField
                   value={f.rxIssuedOn}
-                  onChangeText={(rxIssuedOn) => set({ rxIssuedOn })}
-                  placeholder="dd/mm/aaaa"
-                  keyboardType="numbers-and-punctuation"
+                  onChange={(rxIssuedOn) => set({ rxIssuedOn })}
                   accessibilityLabel="Data de emissão da receita"
+                  maximumDate={new Date()}
                   error={errors.rxIssuedOn}
                 />
               </Field>

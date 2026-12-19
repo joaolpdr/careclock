@@ -10,6 +10,7 @@ import type { MedicationRow, PrescriptionRow } from '@/db/schema';
 import { DEFAULT_VALIDITY_DAYS, prescriptionRenewal } from '@/domain/prescription';
 import { formatDateBR, formatDayMonth, parseDateBR, PRESCRIPTION_LABEL, todayLocal } from '@/lib/format';
 import { successBuzz } from '@/lib/haptics';
+import { DateField } from '@/ui/date-field';
 import { Icon } from '@/ui/icon';
 import { AppText, Button, EmptyState, Field, Notice, Row, Screen, ScreenTitle, TextField } from '@/ui/primitives';
 
@@ -105,12 +106,11 @@ function NewPrescriptionForm({ med, current }: { med: MedicationRow; current: Pr
       <Row style={{ alignItems: 'flex-start', marginTop: Spacing.one }}>
         <View style={{ flex: 1 }}>
           <Field label="Emitida em">
-            <TextField
+            <DateField
               value={issuedOn}
-              onChangeText={setIssuedOn}
-              placeholder="dd/mm/aaaa"
-              keyboardType="numbers-and-punctuation"
+              onChange={setIssuedOn}
               accessibilityLabel="Data de emissão da receita"
+              maximumDate={new Date()}
               error={errors.issuedOn}
             />
           </Field>

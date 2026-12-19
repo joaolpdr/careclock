@@ -9,10 +9,18 @@ import { isOnboardingDone, useOnboardingState } from "@/data/hooks";
 import { DatabaseGate } from "@/db/database-gate";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { ReminderSync } from "@/notifications/reminder-sync";
+import { HeaderCancel } from "@/ui/header-cancel";
 
 SplashScreen.preventAutoHideAsync();
 
 export const unstable_settings = { anchor: "(tabs)" };
+
+/** Formulário em janela: o "Cancelar" fica na barra de cima, que sem ele seria um vazio. */
+const MODAL_FORM = {
+  title: "",
+  presentation: "modal",
+  headerLeft: () => <HeaderCancel />,
+} as const;
 
 function RootStack() {
   const live = useOnboardingState();
@@ -50,7 +58,7 @@ function RootStack() {
           <Stack.Screen name="remedio/[id]/index" options={{ title: "" }} />
           <Stack.Screen
             name="remedio/[id]/editar"
-            options={{ title: "", presentation: "modal" }}
+            options={MODAL_FORM}
           />
           <Stack.Screen
             name="remedio/encerrados"
@@ -58,7 +66,7 @@ function RootStack() {
           />
           <Stack.Screen
             name="dependente/novo"
-            options={{ title: "", presentation: "modal" }}
+            options={MODAL_FORM}
           />
           <Stack.Screen
             name="dependente/adicionado"
@@ -93,16 +101,16 @@ function RootStack() {
           <Stack.Screen name="alertas" options={{ title: "" }} />
           <Stack.Screen
             name="remedio/[id]/comprar"
-            options={{ title: "", presentation: "modal" }}
+            options={MODAL_FORM}
           />
           <Stack.Screen
             name="remedio/[id]/nova-receita"
-            options={{ title: "", presentation: "modal" }}
+            options={MODAL_FORM}
           />
           <Stack.Screen name="viagem/[id]" options={{ title: "" }} />
           <Stack.Screen
             name="viagem/nova"
-            options={{ title: "", presentation: "modal" }}
+            options={MODAL_FORM}
           />
         </Stack.Protected>
         {/* Fora dos guards: a conta abre nas boas-vindas ("Já tenho conta") e em Ajustes. Por último: a primeira tela
