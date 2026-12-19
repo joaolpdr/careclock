@@ -1,56 +1,45 @@
-# Welcome to your Expo app 👋
+<p align="center"><img src="docs/logo/kit/app/icon.png" width="112" alt="Logo do CareClock"></p>
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+<h1 align="center">CareClock</h1>
 
-## Get started
+<p align="center">O remédio certo, na hora certa, para quem você cuida.</p>
 
-1. Install dependencies
+> **Projeto em desenvolvimento.** Ainda não está nas lojas e não substitui orientação médica.
 
-   ```bash
-   npm install
-   ```
+## O problema
 
-2. Start the app
+Quem cuida dos remédios de outra pessoa carrega tudo na cabeça: horário, receita que vence, caixa que acaba, o que levar na viagem. O CareClock tira isso da memória e coloca em um lugar só.
 
-   ```bash
-   npx expo start
-   ```
+## O que o app faz
 
-In the output, you'll find options to open the app in a
+- **Hoje:** mostra as doses do dia, suas e de quem você cuida, e registra cada uma com um toque.
+- **Cadastro:** busca em mais de 24 mil apresentações de medicamentos, montadas a partir das listas públicas da ANVISA e da CMED, ou lê o código de barras da caixa.
+- **Estoque:** calcula quando cada remédio vai acabar e avisa antes.
+- **Receitas:** acompanha a validade.
+- **Viagem:** diz o que levar, com dias extras de segurança.
+- **Sem internet:** os dados ficam no celular, então o uso do dia a dia não depende de conexão.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+O cuidado compartilhado entre várias pessoas está em construção ([docs/FASE-7.md](docs/FASE-7.md)).
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Como foi feito
 
-## Get a fresh project
+A ideia e as decisões de produto são minhas. O código foi escrito por IA (Claude Code), com skills e agentes, e revisado ao longo do caminho: agentes procurando falhas, crítica de cada tela, testes automatizados e uso no celular. O projeto também serviu para eu aprender a delegar e a vistoriar esse trabalho.
 
-When you're ready, run:
+## Tecnologias
+
+Expo e React Native, Expo Router, TypeScript, SQLite com Drizzle, Supabase (conta e compartilhamento) e Jest.
+
+## Como rodar
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+| Comando | Para quê |
+| --- | --- |
+| `npm test` | Testes do app |
+| `npx expo lint` | Padrão do código |
+| `npx tsc --noEmit` | Tipos |
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+O servidor local está explicado em [supabase/README.md](supabase/README.md), e o catálogo de medicamentos em [docs/CATALOGO.md](docs/CATALOGO.md).
